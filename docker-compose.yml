@@ -2,19 +2,13 @@ services:
   mongo:
     image: mongo:8.0
     container_name: igarape-mongo
-    # --replSet: replicacao assincrona (writeConcern 1). Aqui o replica set tem
-    # um no so, o suficiente para a demonstracao.
     command: ["--replSet", "rs0", "--bind_ip_all"]
     ports:
       - "27017:27017"
     volumes:
       - dados-mongo:/data/db
-      # Deixa os scripts visiveis dentro do container, para rodar com:
-      # docker compose exec mongo mongosh ... --file /scripts/03_consultas.js
       - ./scripts:/scripts:ro
     healthcheck:
-      # Inicia o replica set na primeira subida e, depois disso, apenas confirma
-      # que ele esta de pe. O app so sobe quando este teste passa.
       test: >
         mongosh --quiet --eval "
           try { rs.status().ok }
@@ -36,6 +30,12 @@ services:
       MONGO_DB: "igarape"
       PASTA_MIDIA: "/dados/midia"
       SECRET_KEY: "igarape-poc"
+      # RN01
+      S3_BUCKET: "${S3_BUCKET:-}"
+      S3_ENDPOINT: "${S3_ENDPOINT:-}"
+      S3_REGIAO: "${S3_REGIAO:-}"
+      AWS_ACCESS_KEY_ID: "${AWS_ACCESS_KEY_ID:-}"
+      AWS_SECRET_ACCESS_KEY: "${AWS_SECRET_ACCESS_KEY:-}"
     ports:
       - "5000:5000"
     volumes:
