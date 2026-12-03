@@ -1,5 +1,5 @@
 {% macro avatar(nome, tamanho='normal') -%}
-{%- set partes = (nome or '?').split() -%}
+{%- set partes = (nome or '?').split('(')[0].split() or ['?'] -%}
 <span class="avatar avatar-{{ ['mint','sand','blue'][(nome or '')|length % 3] }} avatar-{{ tamanho }}">{{ (partes[0][0] ~ (partes[-1][0] if partes|length > 1 else ''))|upper }}</span>
 {%- endmacro %}
 
