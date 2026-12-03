@@ -31,6 +31,12 @@
     </div>
   </div>
   {% endblock %}
+  {% if usuario %}
+  <!-- Cliente Socket.IO. Se o CDN não estiver acessível, chat.js cai
+       automaticamente para atualização periódica, e o chat continua funcionando. -->
+  <script src="https://cdn.socket.io/4.7.5/socket.io.min.js" crossorigin="anonymous"></script>
+  <script src="{{ url_for('static', filename='entregas.js') }}"></script>
+  {% endif %}
   {% block scripts %}{% endblock %}
 </body>
 </html>

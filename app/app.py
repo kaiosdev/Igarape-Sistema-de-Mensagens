@@ -72,6 +72,15 @@ def exige_login():
     return usuario_id
 
 
+def publicar_status(tipo, conversa_id, usuario_id):
+    """RN03: entrega o evento ao worker e retorna sem esperar a escrita."""
+    worker.publicar({"tipo": tipo, "conversa_id": conversa_id, "usuario_id": usuario_id})
+
+
+def sala_do_usuario(usuario_id):
+    return f"usuario:{usuario_id}"
+
+
 def exige_participante(conversa_id, usuario_id):
     conversa = db.buscar_conversa(conversa_id)
     if not db.participa(conversa, usuario_id):
@@ -115,8 +124,13 @@ def sair():
 
 def lista_lateral(usuario_id):
     """Q2 e total de nao lidas, exibidos na coluna da esquerda."""
+    conversas = db.q2_conversas(usuario_id)
+    # RN03: exibir a lista significa que o app recebeu o que estava pendente.
+    for c in conversas:
+        if c.get("nao_lidas"):
+            publicar_status("entregue", c["_id"], usuario_id)
     return {
-        "conversas": db.q2_conversas(usuario_id),
+        "conversas": conversas,
         "total_nao_lidas": db.total_nao_lidas(usuario_id),
     }
 
@@ -230,9 +244,9 @@ def api_mensagens(conversa_id):
     mensagens = db.q1_mensagens(conversa_id, antes_de=corte, limite=50)
     mensagens.reverse()  # exibir da mais antiga para a mais recente
 
-    # RN03: pede ao worker que marque entrega e leitura. Nao esperamos a escrita.
-    worker.publicar({"tipo": "entregue", "conversa_id": conversa_id, "usuario_id": usuario_id})
-    worker.publicar({"tipo": "lida", "conversa_id": conversa_id, "usuario_id": usuario_id})
+    # RN03: o app recebeu as mensagens. A leitura e confirmada a parte, pelo
+    # navegador, quando a conversa esta visivel.
+    publicar_status("entregue", conversa_id, usuario_id)
 
     return jsonify({
         "mensagens": [mensagem_para_json(m, usuario_id) for m in mensagens],
@@ -240,12 +254,21 @@ def api_mensagens(conversa_id):
     })
 
 
+@app.post("/api/conversa/<conversa_id>/entregue")
+def api_entregue(conversa_id):
+    """RN03 - o app do destinatario confirma que recebeu a mensagem."""
+    usuario_id = exige_login()
+    exige_participante(conversa_id, usuario_id)
+    publicar_status("entregue", conversa_id, usuario_id)
+    return "", 202
+
+
 @app.post("/api/conversa/<conversa_id>/lida")
 def api_lida(conversa_id):
     """RN03 - o destinatario confirma a leitura; quem grava e o worker."""
     usuario_id = exige_login()
     exige_participante(conversa_id, usuario_id)
-    worker.publicar({"tipo": "lida", "conversa_id": conversa_id, "usuario_id": usuario_id})
+    publicar_status("lida", conversa_id, usuario_id)
     return "", 202
 
 
@@ -287,6 +310,11 @@ def api_enviar(conversa_id):
     carga = mensagem_para_json(mensagem, usuario_id)
 
     if not duplicada:
+        # Avisa o app de cada destinatario, em qualquer tela, para confirmar a entrega.
+        for p in db.buscar_conversa(conversa_id)["participantes"]:
+            if p["usuario_id"] != usuario_id:
+                socketio.emit("mensagem_recebida", {"conversa_id": conversa_id},
+                              room=sala_do_usuario(p["usuario_id"]))
         # RF02: entrega a mesma mensagem a todos os participantes conectados.
         socketio.emit("mensagem_nova", {"conversa_id": conversa_id,
                                         "mensagem": carga}, room=conversa_id)
@@ -393,6 +421,13 @@ def api_mensagem(mensagem_id):
 # ---------------------------------------------------------------------------
 # WebSocket (RF02)
 # ---------------------------------------------------------------------------
+
+@socketio.on("connect")
+def ao_conectar():
+    usuario_id = session.get("usuario_id")
+    if usuario_id:
+        join_room(sala_do_usuario(usuario_id))
+
 
 @socketio.on("entrar")
 def ao_entrar(dados):

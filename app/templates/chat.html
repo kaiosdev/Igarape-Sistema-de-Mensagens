@@ -7,7 +7,8 @@
 <section class="chat-panel chat"
          data-conversa="{{ conversa._id }}"
          data-usuario="{{ usuario._id }}"
-         data-nomes='{{ nomes | tojson }}'>
+         data-nomes='{{ nomes | tojson }}'
+         data-participantes='{{ conversa.participantes | map(attribute="usuario_id") | list | tojson }}'>
   <header class="chat-header">
     <a class="icon-button mobile-only" href="{{ url_for('conversas') }}" aria-label="Voltar">‹</a>
     {{ avatar(nome) }}
@@ -63,8 +64,5 @@
 {% endblock %}
 
 {% block scripts %}
-<!-- Cliente Socket.IO. Se o CDN não estiver acessível, chat.js cai
-     automaticamente para atualização periódica, e o chat continua funcionando. -->
-<script src="https://cdn.socket.io/4.7.5/socket.io.min.js" crossorigin="anonymous"></script>
 <script src="{{ url_for('static', filename='chat.js') }}"></script>
 {% endblock %}

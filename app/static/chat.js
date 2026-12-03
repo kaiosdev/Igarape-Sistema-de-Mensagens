@@ -10,6 +10,8 @@
   const EU = painel.dataset.usuario;
   const NOMES = JSON.parse(painel.dataset.nomes || "{}");
 
+  const PARTICIPANTES = JSON.parse(painel.dataset.participantes || "[]");
+
   function nomeDe(id) {
     return NOMES[id] || id;
   }
@@ -40,7 +42,10 @@
 
   function marcaDeStatus(m) {
     if (!m.minha) return "";
-    const lida = (m.status.lida_por || []).length > 0;
+    // "Lida" so quando todos os outros participantes leram.
+    const lidaPor = m.status.lida_por || [];
+    const outros = PARTICIPANTES.filter(function (id) { return id !== m.de; });
+    const lida = outros.length > 0 && outros.every(function (id) { return lidaPor.includes(id); });
     const entregue = (m.status.entregue_a || []).length > 0;
     if (lida) return '<span class="status status-read" title="Lida">✓✓</span>';
     if (entregue) return '<span class="status" title="Entregue">✓✓</span>';
@@ -168,6 +173,10 @@
       maisAntiga = dados.mensagens[0].ts;
     }
     botaoMais.style.display = temMais ? "" : "none";
+    const haNaoLida = dados.mensagens.some(function (m) {
+      return !m.minha && !(m.status.lida_por || []).includes(EU);
+    });
+    if (haNaoLida) confirmarLeitura();
   }
 
   // RN03: so publica o evento; a interface nao espera a gravacao.
@@ -175,6 +184,18 @@
     fetch("/api/conversa/" + encodeURIComponent(CONVERSA) + "/" + evento, { method: "POST" })
       .catch(function () { /* a proxima abertura da conversa confirma de novo */ });
   }
+
+  let leituraPendente = false;
+
+  // "Lida" so vale com a conversa visivel; se estiver oculta, fica para depois.
+  function confirmarLeitura() {
+    leituraPendente = document.visibilityState !== "visible";
+    if (!leituraPendente) confirmar("lida");
+  }
+
+  document.addEventListener("visibilitychange", function () {
+    if (leituraPendente) confirmarLeitura();
+  });
 
   async function recarregarMensagem(id) {
     const resposta = await fetch("/api/mensagem/" + encodeURIComponent(id));
@@ -377,7 +398,7 @@
       m.pode_apagar = m.minha && m.pode_apagar;
       inserir(m, true);
       noFim();
-      if (!m.minha) confirmar("lida");
+      if (!m.minha) confirmarLeitura();
     });
     socket.on("mensagem_alterada", function (dados) {
       if (dados.conversa_id !== CONVERSA) return;
