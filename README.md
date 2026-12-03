@@ -1,200 +1,199 @@
 # IGARAPÉ — app de mensagens diretas
 
-Prova de conceito do Projeto Final de **Sistemas de Banco de Dados II** (Prof. Dr. Edson Silva),
-Tema 4, curso de Sistemas de Informação — ICET/UFAM.
+Prova de conceito do Projeto Final de **Sistemas de Banco de Dados II**
+(Prof. Dr. Edson de Araújo Silva), Tema 4, curso de Sistemas de Informação — ICET/UFAM.
 
 Equipe: Gustavo Pinheiro de Souza, Kaio Sobral Moreira e Marcelo Barros da Silva.
 
-Aplicação web de mensagens com persistência em **MongoDB**, cobrindo os requisitos do tema:
-mensagens de tipos variados na mesma coleção (RF01), conversas em grupo em tempo real (RF02),
-reações com contador (RF03), mídia fora do banco (RN01), "apagar para todos" em até 15 minutos
-(RN02) e status de leitura assíncrono (RN03).
+Aplicação web de mensagens em **Python (Flask + Flask-SocketIO)** com persistência em
+**MongoDB**. O documento do projeto está em
+[docs/IGARAPE-AV3-SBDII.pdf](docs/IGARAPE-AV3-SBDII.pdf).
+
+## Requisitos do tema
+
+| Requisito | Como é atendido |
+|---|---|
+| RF01 | Texto, imagem, áudio, documento e localização na mesma coleção `mensagens`, com `conteudo` variável |
+| RF02 | Criação de grupos e entrega em tempo real por WebSocket |
+| RF03 | Adicionar e remover reações, com contador derivado do array |
+| RN01 | O arquivo fica fora do banco; o documento guarda URL e metadados. Na PoC, o armazenamento é uma pasta local, e não um serviço em nuvem |
+| RN02 | "Apagar para todos" só até 15 minutos; "Apagar para mim" a qualquer momento |
+| RN03 | Status enviada, entregue e lida, gravados por um worker assíncrono |
 
 ---
 
-## 1. O jeito mais fácil de rodar: Docker
+## 1. Como rodar (MongoDB local)
 
-Você precisa apenas do **Docker Desktop** instalado e aberto
-(<https://www.docker.com/products/docker-desktop/>). Nada de Python, nada de MongoDB.
+Você precisa de:
 
-Abra o terminal **dentro da pasta do projeto** (a pasta que tem o arquivo
-`docker-compose.yml`) e rode:
+- **Python 3.11+**
+- **MongoDB Community Server** rodando na porta 27017
+  (<https://www.mongodb.com/try/download/community>); o Compass pode ser instalado junto
+- conexão com a internet (Socket.IO, mapa e fontes vêm de CDN)
+
+No PowerShell, **dentro da pasta do projeto**:
+
+```powershell
+# só na primeira vez
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+
+# toda vez
+$env:MONGO_URL="mongodb://localhost:27017/?directConnection=true"
+$env:PASTA_MIDIA=".\dados-midia"
+.\.venv\Scripts\python.exe -m app.app
+```
+
+Linux ou macOS:
 
 ```bash
-docker compose up --build
+python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
+MONGO_URL="mongodb://localhost:27017/?directConnection=true" PASTA_MIDIA="./dados-midia" \
+  .venv/bin/python -m app.app
 ```
 
-Na primeira vez isso baixa o MongoDB e monta a aplicação, o que leva alguns minutos.
-Está pronto quando aparecer no terminal:
+Abra <http://localhost:5000>. Para parar: `Ctrl + C`.
 
+Na primeira execução a aplicação cria os índices, o validador e a carga inicial
+(4 usuários, 2 conversas e 121 mensagens). Se o banco já tem mensagens, nada é apagado.
+Para recomeçar do zero, apague o banco `igarape` no Compass e suba a aplicação de novo.
+
+### Alternativa opcional: Docker
+
+```bash
+docker compose up --build        # sobe MongoDB e aplicação
+docker compose down -v           # para e apaga os dados
 ```
-igarape-app  | [seed] 3 usuarios, 2 conversas e 121 mensagens.
-igarape-app  | [worker] consumidor de status iniciado
-igarape-app  |  * Running on http://0.0.0.0:5000
-```
 
-Agora abra no navegador: **<http://localhost:5000>**
-
-Para parar: `Ctrl + C` no terminal.
-Para parar e apagar os dados: `docker compose down -v`.
-
-> **Se `docker compose` não for reconhecido**, seu Docker é mais antigo: use
-> `docker-compose up --build` (com hífen).
+O Docker usa um *replica set* de um nó com MongoDB 8.0. Não é necessário para a
+demonstração.
 
 ---
 
-## 2. Primeiros passos na interface
+## 2. Primeiros passos
 
-1. A tela de entrada lista três usuários. Clique em **Ana Castro**.
-2. Você cai na lista de conversas (consulta **Q2**). Abra **Turma ES 2026**.
-3. Para ver a entrega em tempo real, abra uma **segunda janela anônima**
-   (`Ctrl + Shift + N`) em <http://localhost:5000> e entre como **Bruno Lima**.
-   Coloque as duas janelas lado a lado.
-4. Envie uma mensagem de uma janela: ela aparece na outra na hora (**RF02**).
+1. Na tela de entrada, escolha **Edson Silva (Adm)**. Os outros usuários são
+   **Gustavo Souza**, **Marcelo Barros** e **Kaio Sobral**. Não há senha.
+2. Abra o grupo **Turma SI 2026**.
+3. Abra uma janela anônima (`Ctrl + Shift + N`), entre como **Gustavo Souza** e coloque
+   as duas lado a lado.
+4. Para criar um grupo, use **＋ Novo grupo** acima da lista de conversas.
 
-> Se o banco foi criado por uma versão anterior, recrie os dados (`docker compose down -v`)
-> para que a prévia das conversas da carga inicial acompanhe as exclusões.
+### Usar um celular na demonstração
 
-Para criar um grupo (**RF02**), clique em **＋ Novo grupo** acima da lista de conversas.
+O computador e o celular precisam estar na mesma rede (o roteador do próprio celular
+serve; redes de faculdade às vezes bloqueiam a conexão entre aparelhos).
+
+1. Libere a porta, uma única vez, em um PowerShell **como administrador**:
+   ```powershell
+   New-NetFirewallRule -DisplayName "Igarape 5000" -Direction Inbound -Protocol TCP -LocalPort 5000 -Action Allow
+   ```
+2. Descubra o IP do computador com `ipconfig` (campo *Endereço IPv4*).
+3. No celular, abra `http://IP-DO-COMPUTADOR:5000` e entre com outro usuário.
+
+Por HTTP, o navegador do celular não libera o GPS: na localização, toque no mapa para
+escolher o ponto. Depois da apresentação, remova a regra com
+`Remove-NetFirewallRule -DisplayName "Igarape 5000"`.
 
 ---
 
-## 3. Roteiro da demonstração ao vivo
+## 3. Roteiro da demonstração
 
-Esta é a sequência que cobre todos os requisitos na frente do professor.
-
-| # | O que fazer | O que isso demonstra |
+| # | O que fazer | O que demonstra |
 |---|---|---|
-| 1 | Enviar uma mensagem de texto com as duas janelas abertas | RF01 e RF02: entrega em tempo real por WebSocket |
-| 2 | Clicar no clipe (📎), escolher **Imagem** e enviar | RF01: outro formato na **mesma coleção**, sem migração de esquema |
-| 3 | Mandar um áudio e uma localização | RF01: `conteudo` muda de forma a cada tipo |
-| 4 | Clicar em **Mídias**, no topo da conversa | Q3 e **RN01**: a coluna "Metadados no documento" mostra que o banco guarda só URL, tamanho e duração — o arquivo está fora dele |
-| 5 | Clicar no **＋** sob uma mensagem e escolher um emoji. Clicar **de novo no mesmo emoji** | RF03: o contador vai a 1 e volta a 0; `$addToSet` impede que a mesma pessoa conte duas vezes |
-| 6 | Numa mensagem que você acabou de enviar, clicar **Apagar para todos** e recarregar a página | RN02: dentro dos 15 minutos, apaga e aparece "Esta mensagem foi apagada". Se era a última, a prévia na lista vira "Mensagem apagada" |
-| 7 | Rolar para cima, clicar **Carregar mensagens anteriores** e, numa mensagem antiga, clicar **Apagar para mim** | RN02: depois de 15 minutos **Apagar para todos** nem aparece (pela API, o servidor recusa: a regra é condição do `updateOne`, com o relógio do servidor). A exclusão local grava o usuário em `oculta_para` com `$addToSet`: a mensagem some só para ele, no chat, nas mídias e na prévia |
-| 8 | Abrir **Teste de reenvio** e clicar **Enviar duas vezes** | RNF07: a segunda gravação é recusada pelo índice único `ux_msg_client`. Nada é duplicado |
-| 9 | Entrar como **Bruno Lima** numa janela e deixar a do **Caio Souza** fechada. Bruno envia na conversa com Caio: ✓ (enviada). Caio entra e fica só na lista de conversas: ✓✓ (entregue). Caio abre a conversa: ✓✓ em destaque (lida) | RN03: o status é gravado por um *worker* separado, sem bloquear a interface. Em grupo, "Lida" só aparece quando **todos** os outros participantes leram |
-| 10 | Abrir **Diagnóstico**, no menu de cima | Seção 4.4: Q1 a Q5 rodando com `explain("executionStats")`, cada uma com **IXSCAN** e o índice usado |
+| 1 | Com duas janelas abertas, enviar um texto | RF01 e RF02: tempo real |
+| 2 | Criar um grupo e enviar a primeira mensagem | RF02: criação de grupo e entrega a vários |
+| 3 | Pelo clipe, enviar imagem, áudio e documento | RF01: outros formatos na mesma coleção |
+| 4 | Enviar uma localização (**Usar minha localização** ou toque no mapa) | RF01: `conteudo` muda conforme o tipo |
+| 5 | Clicar em **Mídias** | Q3 e RN01: o banco guarda só URL e metadados |
+| 6 | Reagir pelo **＋** e clicar de novo no mesmo emoji | RF03: contador sobe e volta |
+| 7 | Em mensagem recente, **Apagar para todos** | RN02: dentro dos 15 minutos |
+| 8 | **Carregar mensagens anteriores** e **Apagar para mim** em uma antiga | RN02: fora do prazo só resta a exclusão local (`oculta_para`) |
+| 9 | **Teste de reenvio** e **Enviar duas vezes** | RNF07: o índice único `ux_msg_client` impede duplicar |
+| 10 | Gustavo envia para Marcelo: ✓. Marcelo entra e fica na lista: ✓✓. Abre a conversa: ✓✓ em destaque | RN03: enviada, entregue e lida |
+| 11 | Abrir **Diagnóstico** | Q1 a Q5 com `explain`, mostrando o índice usado |
 
-A tela de **Diagnóstico** é a que mais pesa na nota de "Integração NoSQL": ela prova,
-ao vivo, que as consultas usam os índices projetados e não varrem a coleção.
-
----
-
-## 4. Ver os dados por dentro (opcional, mas rende na defesa)
-
-### Pelo MongoDB Compass
-
-Baixe o Compass (<https://www.mongodb.com/products/tools/compass>) e conecte em:
-
-```
-mongodb://localhost:27017/?directConnection=true
-```
-
-Banco `igarape`, coleções `usuarios`, `conversas` e `mensagens`. Abra `mensagens` e role:
-dá para mostrar, lado a lado, um documento de texto, um de áudio e um de localização,
-todos na mesma coleção com campos diferentes.
-
-### Pelo terminal, rodando os scripts
-
-Com a aplicação de pé, em **outro terminal**:
-
-```bash
-# Índices (seção 4.4)
-docker compose exec mongo mongosh "mongodb://localhost:27017/?directConnection=true" --file /scripts/01_init.js
-```
-
-Os scripts estão na pasta `scripts/` do projeto. Para rodá-los de fora do container,
-tendo o `mongosh` instalado na sua máquina:
-
-```bash
-mongosh "mongodb://localhost:27017/?directConnection=true" scripts/01_init.js
-mongosh "mongodb://localhost:27017/?directConnection=true" scripts/02_seed.js
-mongosh "mongodb://localhost:27017/?directConnection=true" scripts/03_consultas.js
-```
-
-O `03_consultas.js` é o mais interessante: executa Q1 a Q5, testa o reenvio duplicado,
-as reações, a janela de 15 minutos e imprime o plano de execução de cada consulta.
-
-> Atenção: `02_seed.js` **apaga e recria** os dados. Rode-o só se quiser voltar ao estado inicial.
+Em grupo, a mensagem só aparece como lida quando todos os outros participantes leram.
 
 ---
 
-## 5. Rodar sem Docker (caminho alternativo)
+## 4. Ver o banco por dentro
 
-Só use este caminho se o Docker não funcionar na sua máquina.
+**Compass:** conecte em `mongodb://localhost:27017/?directConnection=true`, abra o banco
+`igarape` e a coleção `mensagens`. Há documentos de texto, áudio e localização lado a
+lado, com campos diferentes. Use **Refresh** para ver o que acabou de ser enviado.
 
-Você vai precisar de **Python 3.11+** e de um **MongoDB** rodando localmente.
+**Scripts:** precisam do `mongosh` (`winget install MongoDB.Shell`).
 
 ```bash
-# 1. instalar as dependências
-pip install -r requirements.txt
-
-# 2. apontar para o seu MongoDB e escolher a pasta de mídia
-#    (Linux/macOS)
-export MONGO_URL="mongodb://localhost:27017/?directConnection=true"
-export PASTA_MIDIA="./dados-midia"
-#    (Windows PowerShell)
-#    $env:MONGO_URL="mongodb://localhost:27017/?directConnection=true"
-#    $env:PASTA_MIDIA=".\dados-midia"
-
-# 3. subir a aplicação
-python -m app.app
+mongosh "mongodb://localhost:27017/?directConnection=true" scripts/01_init.js       # validador e índices
+mongosh "mongodb://localhost:27017/?directConnection=true" scripts/02_seed.js       # APAGA e recria os dados
+mongosh "mongodb://localhost:27017/?directConnection=true" scripts/03_consultas.js  # Q1–Q5, reenvio, reações, RN02
 ```
 
-Abra <http://localhost:5000>.
+`04_sharding.js` é a estratégia de fragmentação (seção 5.3) e **não** roda em um nó
+único: exige um cluster com `mongos`.
 
-A aplicação grava com `writeConcern: { w: 1 }` (**replicação assíncrona**): o nó primário
-confirma a escrita e as réplicas a recebem depois. Prioriza velocidade; em troca, uma
+---
+
+## 5. Distribuição
+
+A aplicação grava com `writeConcern: { w: 1 }` (**replicação assíncrona**): o primário
+confirma a escrita e as réplicas a recebem depois. Ganha-se velocidade; em troca, uma
 escrita confirmada pode ser perdida se o primário cair antes de replicá-la.
 
+A chave de fragmentação é `{ conversa_id: "hashed" }`. Uma chave composta com `ts` é
+recusada por causa do índice único `{ conversa_id, client_msg_id }`.
+
+Com um nó só não há réplica, então replicação, eleição de primário e distribuição entre
+vários shards são **projeto**, e não algo demonstrado.
+
 ---
 
-## 6. Se algo der errado
+## 6. Diferenças entre a PoC e a arquitetura projetada
+
+| Projetado | Na PoC |
+|---|---|
+| PWA em React | Páginas Flask com HTML, CSS e JavaScript |
+| MinIO ou S3 | Pasta `dados-midia/` servida pela aplicação |
+| Fila Redis e worker separado | Fila em memória e *thread* |
+| Cluster fragmentado, três nós por shard | Um nó |
+| Leitura em secundários (Q2, Q3) | Leitura no primário |
+| Cadastro e autenticação | Escolha de um usuário de demonstração |
+| Administração de grupo (remover, renomear, apagar de outros) | Não implementada |
+
+---
+
+## 7. Se algo der errado
 
 | Sintoma | O que fazer |
 |---|---|
-| `port is already allocated` na porta 5000 ou 27017 | Algo já usa a porta. Pare o outro programa, ou troque `"5000:5000"` por `"5001:5000"` no `docker-compose.yml` e use <http://localhost:5001> |
-| A página abre, mas aparece "Tempo real indisponível (Socket.IO não carregou)" | O navegador não conseguiu baixar a biblioteca do CDN. O chat **continua funcionando**, atualizando a cada 3 segundos. Para o tempo real, confira a conexão com a internet |
-| O terminal fica repetindo `MongoDB ainda nao respondeu` | Normal nos primeiros segundos. Se passar de um minuto, rode `docker compose down -v` e `docker compose up --build` de novo |
-| A tela de Diagnóstico mostra erro no explain | Confirme que o MongoDB subiu como replica set: `docker compose logs mongo \| tail` |
-| Quero recomeçar do zero | `docker compose down -v && docker compose up --build` |
+| `ServerSelectionTimeoutError` ou a aplicação não sobe | Verifique o serviço **MongoDB Server** em `services.msc` |
+| Porta 5000 ocupada | `$env:PORT="5001"` antes de subir |
+| "Tempo real indisponível" | Sem acesso ao CDN. O chat segue atualizando a cada 3 segundos |
+| Mapa em branco | Sem internet |
+| Celular não abre a página | Confira o IP, a regra de firewall e se os dois estão na mesma rede |
 
 ---
 
-## 7. Onde está cada coisa
+## 8. Onde está cada coisa
 
 ```
 igarape/
-├── docker-compose.yml     # sobe MongoDB + aplicação com um comando
-├── Dockerfile             # imagem da aplicação
-├── requirements.txt       # dependências Python
 ├── app/
-│   ├── db.py              # TODAS as consultas e operações do banco (Q1–Q5, RN01–RN03)
-│   ├── app.py             # rotas HTTP e canal WebSocket
-│   ├── worker.py          # worker assíncrono de status (RN03)
-│   ├── seed.py            # carga inicial
-│   ├── templates/         # telas
-│   └── static/            # chat.js, entregas.js e estilo.css
-└── scripts/
-    ├── 01_init.js         # coleções, validador e índices
-    ├── 02_seed.js         # carga inicial em mongosh
-    └── 03_consultas.js    # Q1–Q5 com explain, reenvio, reações e RN02
+│   ├── db.py            # todas as operações do banco (Q1–Q5, RN01–RN03)
+│   ├── app.py           # rotas HTTP e canal WebSocket
+│   ├── worker.py        # worker assíncrono de status (RN03)
+│   ├── seed.py          # carga inicial
+│   ├── exemplos/        # mídias da carga inicial
+│   ├── templates/       # telas (inclui grupo.html)
+│   └── static/          # chat.js, entregas.js, estilo.css e logos
+├── scripts/             # 01_init, 02_seed, 03_consultas, 04_sharding
+├── docs/                # documento do projeto (PDF e DOCX)
+├── requirements.txt
+├── Dockerfile           # opcional
+└── docker-compose.yml   # opcional
 ```
 
-O arquivo que o professor mais vai querer ver é **`app/db.py`**: cada função traz, no
-comentário, o requisito que atende e a consulta correspondente do documento.
-
----
-
-## 8. Diferenças entre esta PoC e a arquitetura do documento
-
-Foram simplificações deliberadas, para que tudo suba com um comando. Vale citá-las na defesa.
-
-| No documento | Nesta PoC | Por quê |
-|---|---|---|
-| Armazenamento de objetos (MinIO/S3) | Pasta em disco servida pela aplicação | A RN01 continua cumprida: o arquivo fica **fora** do banco e o documento guarda só URL e metadados. Muda o destino do arquivo, não a modelagem |
-| Fila Redis + processo *worker* separado | Fila em memória + *thread* separada | A RN03 continua cumprida: o envio não espera a gravação do status. Evita um container a mais |
-| *Replica set* de três nós | *Replica set* de um nó | Com um nó não há réplica para receber os dados. Para demonstrar a replicação assíncrona e a eleição de primário seriam necessários três nós |
-| Fragmentação (*sharding*) por `conversa_id` | Não ativada | Os comandos estão documentados na seção 5.3. Um cluster fragmentado exigiria *config servers* e `mongos`, sem ganho didático neste volume |
-| Frontend como PWA | Página web simples | Mesma interface, sem *service worker* nem instalação |
+O arquivo principal para a defesa é **`app/db.py`**: cada função informa no comentário o
+requisito que atende.
