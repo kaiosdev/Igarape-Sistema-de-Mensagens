@@ -43,7 +43,10 @@ def conectar(tentativas=30, espera=2):
         try:
             # w=1: replicacao assincrona em todas as escritas. O primario confirma
             # e as replicas recebem depois (prioriza velocidade).
-            cliente = MongoClient(MONGO_URL, serverSelectionTimeoutMS=3000, w=1)
+            # tz_aware: as datas voltam com fuso (UTC), e o navegador converte
+            # para a hora local.
+            cliente = MongoClient(MONGO_URL, serverSelectionTimeoutMS=3000, w=1,
+                                  tz_aware=True)
             cliente.admin.command("ping")
             _cliente = cliente
             return _cliente
