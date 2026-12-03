@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{% block titulo %}IGARAPÉ{% endblock %}</title>
-  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>💬</text></svg>">
+  <link rel="icon" href="{{ url_for('static', filename='logo-icone.png') }}">
   <link rel="stylesheet" href="{{ url_for('static', filename='estilo.css') }}">
   <script>if (localStorage.getItem("tema") === "escuro") document.documentElement.classList.add("dark");</script>
 </head>
@@ -12,7 +12,7 @@
   {% block corpo %}
   <div class="app-shell">
     <nav class="app-rail">
-      <div class="rail-logo"><span class="logo-mark small"><i></i><i></i><i></i></span><b>IG</b></div>
+      <div class="rail-logo"><img src="{{ url_for('static', filename='logo-icone.png') }}" alt="IGARAPÉ"></div>
       <div class="rail-nav">
         <a class="{{ 'active' if request.endpoint != 'diagnostico' }}" href="{{ url_for('conversas') }}"><span>💬</span>Conversas</a>
         <a class="{{ 'active' if request.endpoint == 'diagnostico' }}" href="{{ url_for('diagnostico') }}"><span>✓</span>Diagnóstico</a>
