@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 320" width="480" height="320" role="img" aria-label="Imagem de exemplo do IGARAPE">
+  <rect width="480" height="320" fill="#e7f1fb"/>
+  <circle cx="240" cy="132" r="64" fill="#1565c0" opacity="0.18"/>
+  <path d="M60 236 C150 196 210 268 300 224 S420 196 440 212" stroke="#1565c0" stroke-width="6" fill="none" stroke-linecap="round"/>
+  <text x="240" y="142" font-family="system-ui, sans-serif" font-size="34" font-weight="600" fill="#1b2430" text-anchor="middle">IGARAPE</text>
+  <text x="240" y="176" font-family="system-ui, sans-serif" font-size="16" fill="#5b6b7c" text-anchor="middle">imagem de exemplo da carga inicial</text>
+</svg>
