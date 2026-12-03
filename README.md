@@ -6,7 +6,7 @@ do curso de Sistemas de Informação, ICET/UFAM. Professor: Dr. Edson de Araújo
 Equipe: Gustavo Pinheiro de Souza, Kaio Sobral Moreira e Marcelo Barros da Silva.
 
 Usamos Python (Flask e Flask-SocketIO) e MongoDB. O documento do projeto está em
-[docs/IGARAPE-AV3-SBDII.pdf](docs/IGARAPE-AV3-SBDII.pdf).
+[docs/Igarape_BDII.pdf](docs/Igarape_BDII.pdf).
 
 ## O que o sistema faz
 
