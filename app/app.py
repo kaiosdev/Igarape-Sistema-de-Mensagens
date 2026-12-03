@@ -20,7 +20,7 @@ from werkzeug.utils import secure_filename
 
 from . import db, seed, worker
 
-PASTA_MIDIA = Path(os.environ.get("PASTA_MIDIA", "/dados/midia"))
+PASTA_MIDIA = Path(os.environ.get("PASTA_MIDIA", "/dados/midia")).resolve()
 PASTA_MIDIA.mkdir(parents=True, exist_ok=True)
 
 EXTENSOES = {
