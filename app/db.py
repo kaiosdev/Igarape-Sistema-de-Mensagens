@@ -238,7 +238,7 @@ def previa_de(tipo, conteudo):
 # Q1 - abrir conversa e paginar (RF01.4)
 # ---------------------------------------------------------------------------
 
-def q1_mensagens(conversa_id, antes_de=None, limite=50):
+def q1_mensagens(conversa_id, antes_de=None, limite=50, usuario_id=None):
     """
     Pagina pelo instante da mensagem mais antiga da pagina anterior, e nao por
     skip: com skip, a pagina 20 obrigaria o banco a percorrer e descartar as
@@ -247,17 +247,22 @@ def q1_mensagens(conversa_id, antes_de=None, limite=50):
     Mensagens apagadas continuam na lista para que a conversa mantenha a ordem
     e exiba "esta mensagem foi apagada".
     """
-    filtro = {"conversa_id": conversa_id}
-    if antes_de is not None:
-        filtro["ts"] = {"$lt": antes_de}
+    filtro = filtro_q1(conversa_id, antes_de, usuario_id)
     cursor = banco().mensagens.find(filtro).sort("ts", DESCENDING).limit(limite)
     return list(cursor)
 
 
-def filtro_q1(conversa_id, antes_de=None):
+def filtro_q1(conversa_id, antes_de=None, usuario_id=None):
     filtro = {"conversa_id": conversa_id}
     if antes_de is not None:
         filtro["ts"] = {"$lt": antes_de}
+    return sem_ocultas(filtro, usuario_id)
+
+
+def sem_ocultas(filtro, usuario_id):
+    """RN02: omite o que o usuario apagou so para ele."""
+    if usuario_id is not None:
+        filtro["oculta_para"] = {"$ne": usuario_id}
     return filtro
 
 
@@ -299,7 +304,32 @@ def pipeline_q2(usuario_id, limite=30):
 
 
 def q2_conversas(usuario_id, limite=30):
-    return list(banco().conversas.aggregate(pipeline_q2(usuario_id, limite)))
+    conversas = list(banco().conversas.aggregate(pipeline_q2(usuario_id, limite)))
+    ajustar_previas(conversas, usuario_id)
+    return conversas
+
+
+def ajustar_previas(conversas, usuario_id):
+    """
+    A previa gravada na conversa e comum a todos. Quando o usuario apagou a
+    ultima mensagem so para ele, monta a previa dele com a anterior visivel,
+    sem alterar o documento.
+    """
+    ultimas = [c["ultima_mensagem"]["mensagem_id"] for c in conversas
+               if c.get("ultima_mensagem", {}).get("mensagem_id")]
+    ocultas = {m["_id"] for m in banco().mensagens.find(
+        {"_id": {"$in": ultimas}, "oculta_para": usuario_id}, {"_id": 1})}
+    for c in conversas:
+        if c.get("ultima_mensagem", {}).get("mensagem_id") not in ocultas:
+            continue
+        visiveis = q1_mensagens(c["_id"], limite=1, usuario_id=usuario_id)
+        if not visiveis:
+            previa = "Sem mensagens"
+        elif visiveis[0].get("apagada"):
+            previa = "Mensagem apagada"
+        else:
+            previa = previa_de(visiveis[0]["tipo"], visiveis[0]["conteudo"])
+        c["ultima_mensagem"]["previa"] = previa
 
 
 def total_nao_lidas(usuario_id):
@@ -321,18 +351,18 @@ def total_nao_lidas(usuario_id):
 # Q3 - galeria de midias (RN01)
 # ---------------------------------------------------------------------------
 
-def filtro_q3(conversa_id):
-    return {
+def filtro_q3(conversa_id, usuario_id=None):
+    return sem_ocultas({
         "conversa_id": conversa_id,
         "tipo": {"$in": TIPOS_MIDIA},
         "apagada": None,
-    }
+    }, usuario_id)
 
 
-def q3_midias(conversa_id, limite=30):
+def q3_midias(conversa_id, limite=30, usuario_id=None):
     cursor = (
         banco()
-        .mensagens.find(filtro_q3(conversa_id))
+        .mensagens.find(filtro_q3(conversa_id, usuario_id))
         .sort("ts", DESCENDING)
         .limit(limite)
     )
@@ -408,6 +438,13 @@ def pode_apagar_para_todos(mensagem, usuario_id):
     if ts.tzinfo is None:
         ts = ts.replace(tzinfo=timezone.utc)
     return ts >= agora() - JANELA_APAGAR
+
+
+def apagar_para_mim(mensagem_id, usuario_id):
+    """RN02: exclusao local, sem prazo. A mensagem continua para os outros."""
+    banco().mensagens.update_one(
+        {"_id": mensagem_id}, {"$addToSet": {"oculta_para": usuario_id}}
+    )
 
 
 # ---------------------------------------------------------------------------

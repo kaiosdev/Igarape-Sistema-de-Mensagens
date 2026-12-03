@@ -191,7 +191,7 @@ def midias(conversa_id):
         "midias.html",
         usuario=db.buscar_usuario(usuario_id),
         conversa=conversa,
-        midias=[mensagem_para_json(m, usuario_id) for m in db.q3_midias(conversa_id)],
+        midias=[mensagem_para_json(m, usuario_id) for m in db.q3_midias(conversa_id, usuario_id=usuario_id)],
         nomes=db.mapa_de_nomes(),
         **lista_lateral(usuario_id),
     )
@@ -241,7 +241,8 @@ def api_mensagens(conversa_id):
         from datetime import datetime
         corte = datetime.fromisoformat(antes_de)
 
-    mensagens = db.q1_mensagens(conversa_id, antes_de=corte, limite=50)
+    mensagens = db.q1_mensagens(conversa_id, antes_de=corte, limite=50,
+                                usuario_id=usuario_id)
     mensagens.reverse()  # exibir da mais antiga para a mais recente
 
     # RN03: o app recebeu as mensagens. A leitura e confirmada a parte, pelo
@@ -407,12 +408,33 @@ def api_apagar(mensagem_id):
     return jsonify({"apagou": apagou, "motivo": motivo}), (200 if apagou else 409)
 
 
+@app.post("/api/mensagem/<mensagem_id>/apagar-para-mim")
+def api_apagar_para_mim(mensagem_id):
+    """RN02 - apagar so para quem pediu, a qualquer momento."""
+    usuario_id = exige_login()
+    oid = para_object_id(mensagem_id)
+
+    mensagem = db.banco().mensagens.find_one({"_id": oid})
+    if mensagem is None:
+        abort(404)
+    exige_participante(mensagem["conversa_id"], usuario_id)
+
+    db.apagar_para_mim(oid, usuario_id)
+    # Avisa somente as outras janelas do proprio usuario.
+    socketio.emit(
+        "mensagem_alterada",
+        {"conversa_id": mensagem["conversa_id"], "mensagem_id": mensagem_id},
+        room=sala_do_usuario(usuario_id),
+    )
+    return jsonify({"apagou": True})
+
+
 @app.get("/api/mensagem/<mensagem_id>")
 def api_mensagem(mensagem_id):
     usuario_id = exige_login()
     oid = para_object_id(mensagem_id)
     mensagem = db.banco().mensagens.find_one({"_id": oid})
-    if mensagem is None:
+    if mensagem is None or usuario_id in mensagem.get("oculta_para", []):
         abort(404)
     exige_participante(mensagem["conversa_id"], usuario_id)
     return jsonify({"mensagem": mensagem_para_json(mensagem, usuario_id)})

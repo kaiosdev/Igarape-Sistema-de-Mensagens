@@ -123,6 +123,8 @@
     const botaoApagar = m.pode_apagar
       ? '<button class="apagar delete-action" title="Apagar para todos (RN02)">Apagar para todos</button>'
       : "";
+    const botaoApagarParaMim =
+      '<button class="apagar-para-mim delete-action" title="Apagar só para mim (RN02)">Apagar para mim</button>';
 
     li.innerHTML =
       "<div>" +
@@ -134,6 +136,7 @@
         '<div class="message-actions">' +
           '<div class="reaction-wrap">' + reacoes + menu + "</div>" +
           botaoApagar +
+          botaoApagarParaMim +
         "</div>" +
       "</div>";
     return li;
@@ -197,8 +200,15 @@
     if (leituraPendente) confirmarLeitura();
   });
 
+  function remover(id) {
+    const li = porId.get(id);
+    if (li) li.remove();
+    porId.delete(id);
+  }
+
   async function recarregarMensagem(id) {
     const resposta = await fetch("/api/mensagem/" + encodeURIComponent(id));
+    if (resposta.status === 404) remover(id);
     if (!resposta.ok) return;
     const dados = await resposta.json();
     desenhar(dados.mensagem);
@@ -324,6 +334,19 @@
       if (resposta.ok) {
         const dados = await resposta.json();
         desenhar(dados.mensagem);
+      }
+      return;
+    }
+
+    if (alvo.classList.contains("apagar-para-mim")) {
+      const resposta = await fetch("/api/mensagem/" + encodeURIComponent(id) + "/apagar-para-mim", {
+        method: "POST",
+      });
+      if (resposta.ok) {
+        remover(id);
+        mostrarAviso("Mensagem apagada só para você.");
+      } else {
+        mostrarAviso("Não foi possível apagar (HTTP " + resposta.status + ").", true);
       }
       return;
     }
