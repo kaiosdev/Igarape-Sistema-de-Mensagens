@@ -2,7 +2,7 @@
 <aside class="sidebar {{ 'mobile-visible' if request.endpoint == 'conversas' }}">
   <div class="sidebar-top">
     <div><p class="eyebrow">{{ usuario.nome }}</p>
-      <h2>Conversas {% if total_nao_lidas %}<span title="Não lidas">{{ total_nao_lidas }}</span>{% endif %}</h2></div>
+      <h2 id="titulo-conversas">Conversas {% if total_nao_lidas %}<span title="Não lidas">{{ total_nao_lidas }}</span>{% endif %}</h2></div>
     <a class="acao" href="{{ url_for('novo_grupo') }}">＋ Novo grupo</a>
   </div>
   <div class="conversation-list">

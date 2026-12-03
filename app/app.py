@@ -81,6 +81,11 @@ def sala_do_usuario(usuario_id):
     return f"usuario:{usuario_id}"
 
 
+def salas_dos_participantes(conversa_id):
+    return [sala_do_usuario(p["usuario_id"])
+            for p in db.buscar_conversa(conversa_id)["participantes"]]
+
+
 def exige_participante(conversa_id, usuario_id):
     conversa = db.buscar_conversa(conversa_id)
     if not db.participa(conversa, usuario_id):
@@ -317,8 +322,9 @@ def api_enviar(conversa_id):
                 socketio.emit("mensagem_recebida", {"conversa_id": conversa_id},
                               room=sala_do_usuario(p["usuario_id"]))
         # RF02: entrega a mesma mensagem a todos os participantes conectados.
-        socketio.emit("mensagem_nova", {"conversa_id": conversa_id,
-                                        "mensagem": carga}, room=conversa_id)
+        # A sala do autor entra para atualizar a lista nas outras telas dele.
+        socketio.emit("mensagem_nova", {"conversa_id": conversa_id, "mensagem": carga},
+                      to=[conversa_id, sala_do_usuario(usuario_id)])
     return jsonify({"mensagem": carga, "duplicada": duplicada})
 
 
@@ -403,7 +409,8 @@ def api_apagar(mensagem_id):
         socketio.emit(
             "mensagem_alterada",
             {"conversa_id": mensagem["conversa_id"], "mensagem_id": mensagem_id},
-            room=mensagem["conversa_id"],
+            # Salas dos participantes: atualiza a lista de quem esta fora da conversa.
+            to=[mensagem["conversa_id"], *salas_dos_participantes(mensagem["conversa_id"])],
         )
     return jsonify({"apagou": apagou, "motivo": motivo}), (200 if apagou else 409)
 
@@ -463,7 +470,11 @@ def ao_entrar(dados):
 
 def emitir_status(conversa_id, carga):
     """Injetado no worker: avisa o navegador quando o status e gravado."""
-    socketio.emit("status_atualizado", carga, room=conversa_id)
+    salas = [conversa_id]
+    if carga["tipo"] == "lida":
+        # O contador de nao lidas de quem leu mudou.
+        salas.append(sala_do_usuario(carga["usuario_id"]))
+    socketio.emit("status_atualizado", carga, to=salas)
 
 
 # ---------------------------------------------------------------------------
