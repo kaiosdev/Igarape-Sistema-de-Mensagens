@@ -52,6 +52,9 @@ Para parar e apagar os dados: `docker compose down -v`.
    Coloque as duas janelas lado a lado.
 4. Envie uma mensagem de uma janela: ela aparece na outra na hora (**RF02**).
 
+> Se o banco foi criado por uma versão anterior, recrie os dados (`docker compose down -v`)
+> para que a prévia das conversas da carga inicial acompanhe as exclusões.
+
 Para criar um grupo (**RF02**), clique em **＋ Novo grupo** acima da lista de conversas.
 
 ---
@@ -67,10 +70,10 @@ Esta é a sequência que cobre todos os requisitos na frente do professor.
 | 3 | Mandar um áudio e uma localização | RF01: `conteudo` muda de forma a cada tipo |
 | 4 | Clicar em **Mídias**, no topo da conversa | Q3 e **RN01**: a coluna "Metadados no documento" mostra que o banco guarda só URL, tamanho e duração — o arquivo está fora dele |
 | 5 | Clicar no **＋** sob uma mensagem e escolher um emoji. Clicar **de novo no mesmo emoji** | RF03: o contador vai a 1 e volta a 0; `$addToSet` impede que a mesma pessoa conte duas vezes |
-| 6 | Numa mensagem que você acabou de enviar, clicar **Apagar para todos** | RN02: dentro dos 15 minutos, apaga e aparece "Esta mensagem foi apagada" |
-| 7 | Rolar para cima, clicar **Carregar mensagens anteriores** e tentar apagar uma mensagem antiga | RN02: o botão nem aparece. Pela API, o servidor recusa — a regra é condição do `updateOne`, com o relógio do servidor |
+| 6 | Numa mensagem que você acabou de enviar, clicar **Apagar para todos** e recarregar a página | RN02: dentro dos 15 minutos, apaga e aparece "Esta mensagem foi apagada". Se era a última, a prévia na lista vira "Mensagem apagada" |
+| 7 | Rolar para cima, clicar **Carregar mensagens anteriores** e, numa mensagem antiga, clicar **Apagar para mim** | RN02: depois de 15 minutos **Apagar para todos** nem aparece (pela API, o servidor recusa: a regra é condição do `updateOne`, com o relógio do servidor). A exclusão local grava o usuário em `oculta_para` com `$addToSet`: a mensagem some só para ele, no chat, nas mídias e na prévia |
 | 8 | Abrir **Teste de reenvio** e clicar **Enviar duas vezes** | RNF07: a segunda gravação é recusada pelo índice único `ux_msg_client`. Nada é duplicado |
-| 9 | Olhar as marcas ✓ / ✓✓ nas suas mensagens | RN03: o status é gravado por um *worker* separado, depois do envio |
+| 9 | Entrar como **Bruno Lima** numa janela e deixar a do **Caio Souza** fechada. Bruno envia na conversa com Caio: ✓ (enviada). Caio entra e fica só na lista de conversas: ✓✓ (entregue). Caio abre a conversa: ✓✓ em destaque (lida) | RN03: o status é gravado por um *worker* separado, sem bloquear a interface. Em grupo, "Lida" só aparece quando **todos** os outros participantes leram |
 | 10 | Abrir **Diagnóstico**, no menu de cima | Seção 4.4: Q1 a Q5 rodando com `explain("executionStats")`, cada uma com **IXSCAN** e o índice usado |
 
 A tela de **Diagnóstico** é a que mais pesa na nota de "Integração NoSQL": ela prova,
@@ -172,7 +175,7 @@ igarape/
 │   ├── worker.py          # worker assíncrono de status (RN03)
 │   ├── seed.py            # carga inicial
 │   ├── templates/         # telas
-│   └── static/            # chat.js e estilo.css
+│   └── static/            # chat.js, entregas.js e estilo.css
 └── scripts/
     ├── 01_init.js         # coleções, validador e índices
     ├── 02_seed.js         # carga inicial em mongosh
