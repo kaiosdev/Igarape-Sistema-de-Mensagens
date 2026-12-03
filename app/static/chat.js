@@ -170,6 +170,12 @@
     botaoMais.style.display = temMais ? "" : "none";
   }
 
+  // RN03: so publica o evento; a interface nao espera a gravacao.
+  function confirmar(evento) {
+    fetch("/api/conversa/" + encodeURIComponent(CONVERSA) + "/" + evento, { method: "POST" })
+      .catch(function () { /* a proxima abertura da conversa confirma de novo */ });
+  }
+
   async function recarregarMensagem(id) {
     const resposta = await fetch("/api/mensagem/" + encodeURIComponent(id));
     if (!resposta.ok) return;
@@ -188,7 +194,8 @@
       return null;
     }
     const dados = await resposta.json();
-    inserir(dados.mensagem, true);
+    // Se o WebSocket ja desenhou, nao sobrescreve com um status mais antigo.
+    if (!porId.has(dados.mensagem.id)) inserir(dados.mensagem, true);
     noFim();
     return dados;
   }
@@ -364,8 +371,13 @@
     socket.on("mensagem_nova", function (dados) {
       if (dados.conversa_id !== CONVERSA) return;
       if (porId.has(dados.mensagem.id)) return;
-      inserir(dados.mensagem, true);
+      const m = dados.mensagem;
+      // A carga e transmitida do ponto de vista do autor; ajusta para quem recebe.
+      m.minha = m.de === EU;
+      m.pode_apagar = m.minha && m.pode_apagar;
+      inserir(m, true);
       noFim();
+      if (!m.minha) confirmar("lida");
     });
     socket.on("mensagem_alterada", function (dados) {
       if (dados.conversa_id !== CONVERSA) return;

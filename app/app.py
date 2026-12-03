@@ -240,6 +240,15 @@ def api_mensagens(conversa_id):
     })
 
 
+@app.post("/api/conversa/<conversa_id>/lida")
+def api_lida(conversa_id):
+    """RN03 - o destinatario confirma a leitura; quem grava e o worker."""
+    usuario_id = exige_login()
+    exige_participante(conversa_id, usuario_id)
+    worker.publicar({"tipo": "lida", "conversa_id": conversa_id, "usuario_id": usuario_id})
+    return "", 202
+
+
 @app.post("/api/conversa/<conversa_id>/mensagens")
 def api_enviar(conversa_id):
     """RF01 - envia mensagem de qualquer tipo."""
