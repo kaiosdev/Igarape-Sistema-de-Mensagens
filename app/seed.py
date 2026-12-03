@@ -124,5 +124,11 @@ def semear(forcar=False):
         "apagada": None,
     })
     bd.mensagens.insert_many(lote)
+    # Liga a previa de cada conversa a sua ultima mensagem.
+    for mensagem in (lote[-2], lote[-1]):
+        bd.conversas.update_one(
+            {"_id": mensagem["conversa_id"]},
+            {"$set": {"ultima_mensagem.mensagem_id": mensagem["_id"]}},
+        )
     print(f"[seed] {len(USUARIOS)} usuarios, 2 conversas e {len(lote)} mensagens.")
     return True

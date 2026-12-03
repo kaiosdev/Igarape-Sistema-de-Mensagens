@@ -87,7 +87,14 @@ lote.push({
   apagada: null
 });
 
-db.mensagens.insertMany(lote);
+const inseridas = db.mensagens.insertMany(lote).insertedIds;
+// Liga a previa de cada conversa a sua ultima mensagem.
+[lote.length - 2, lote.length - 1].forEach(function (i) {
+  db.conversas.updateOne(
+    { _id: lote[i].conversa_id },
+    { $set: { "ultima_mensagem.mensagem_id": inseridas[i] } }
+  );
+});
 print("usuarios: " + db.usuarios.countDocuments({}));
 print("conversas: " + db.conversas.countDocuments({}));
 print("mensagens: " + db.mensagens.countDocuments({}));

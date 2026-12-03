@@ -379,6 +379,14 @@ def apagar_para_todos(mensagem_id, usuario_id):
         },
     )
     if resultado.modified_count:
+        mensagem = banco().mensagens.find_one({"_id": mensagem_id}, {"conversa_id": 1})
+        # Troca a previa (Q2) so se a mensagem apagada ainda for a ultima; a
+        # condicao no filtro evita sobrescrever uma mensagem mais nova.
+        banco().conversas.update_one(
+            {"_id": mensagem["conversa_id"],
+             "ultima_mensagem.mensagem_id": mensagem_id},
+            {"$set": {"ultima_mensagem.previa": "Mensagem apagada"}},
+        )
         return True, "apagada"
 
     # Nao apagou: descobre por que, para dar uma mensagem util na interface.
