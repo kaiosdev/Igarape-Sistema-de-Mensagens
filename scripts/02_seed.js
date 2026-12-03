@@ -1,7 +1,3 @@
-// IGARAPE - 02_seed.js
-// Carga inicial: 4 usuarios, 2 conversas e 121 mensagens alternando os 5 tipos.
-// Uso:  mongosh "mongodb://localhost:27017/?directConnection=true" scripts/02_seed.js
-
 db = db.getSiblingDB("igarape");
 
 db.usuarios.deleteMany({});
@@ -49,7 +45,7 @@ db.conversas.insertOne({
   }
 });
 
-// RN01: midia nunca entra no banco; o documento guarda URL e metadados.
+// RN01
 const conteudoDe = function (tipo, i) {
   return {
     texto:       { texto: "Mensagem de demonstracao numero " + i + "." },
@@ -90,7 +86,6 @@ lote.push({
 });
 
 const inseridas = db.mensagens.insertMany(lote).insertedIds;
-// Liga a previa de cada conversa a sua ultima mensagem.
 [lote.length - 2, lote.length - 1].forEach(function (i) {
   db.conversas.updateOne(
     { _id: lote[i].conversa_id },

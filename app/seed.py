@@ -1,10 +1,4 @@
-"""
-IGARAPE - carga inicial de dados (secao 5.1 do documento).
-
-Cria tres usuarios, duas conversas (uma em grupo e uma individual) e 120
-mensagens alternando os cinco tipos, o que ja da volume para exercitar a
-paginacao de Q1 e a galeria de Q3.
-"""
+"""Q1, Q3"""
 
 from datetime import timedelta
 
@@ -25,7 +19,7 @@ def conteudo_de(tipo, i):
     if tipo == "texto":
         return {"texto": f"Mensagem de demonstracao numero {i}."}
     if tipo == "imagem":
-        # RN01: o arquivo fica fora do banco; aqui vao a URL e os metadados.
+        # RN01
         return {
             "url": "/midia/exemplo.svg",
             "mime": "image/svg+xml",
@@ -127,7 +121,6 @@ def semear(forcar=False):
         "apagada": None,
     })
     bd.mensagens.insert_many(lote)
-    # Liga a previa de cada conversa a sua ultima mensagem.
     for mensagem in (lote[-2], lote[-1]):
         bd.conversas.update_one(
             {"_id": mensagem["conversa_id"]},

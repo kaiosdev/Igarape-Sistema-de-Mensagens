@@ -1,13 +1,4 @@
-"""
-IGARAPE - worker de status (RN03).
-
-A RN03 exige que o status de leitura seja atualizado de forma assincrona, sem
-bloquear a interface nem a thread principal do chat. Na arquitetura descrita no
-documento, o evento passa por uma fila Redis e e consumido por um processo
-separado. Nesta prova de conceito a fila e uma Queue em memoria e o consumidor
-e uma thread daemon: menos pecas para instalar, mesmo comportamento observavel
-(quem envia nao espera a gravacao do status).
-"""
+"""RN03"""
 
 import queue
 import threading
@@ -16,11 +7,10 @@ import traceback
 from . import db
 
 fila = queue.Queue()
-_emitir = None   # funcao injetada pelo app.py para avisar o navegador
+_emitir = None
 
 
 def publicar(evento):
-    """Chamado pelo caminho de envio. Retorna imediatamente."""
     fila.put(evento)
 
 
@@ -46,7 +36,6 @@ def _consumir():
                     "conversa_id": conversa_id,
                 })
         except Exception:
-            # Um evento com problema nao pode derrubar o worker.
             traceback.print_exc()
         finally:
             fila.task_done()
