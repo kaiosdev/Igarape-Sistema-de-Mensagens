@@ -1,7 +1,3 @@
-/* IGARAPE - interface do chat.
-   Fala com a API em /api/... e recebe eventos em tempo real por WebSocket.
-   Se o cliente Socket.IO nao carregar, cai para atualizacao periodica. */
-
 (function () {
   "use strict";
 
@@ -12,8 +8,6 @@
 
   const PARTICIPANTES = JSON.parse(painel.dataset.participantes || "[]");
 
-  // crypto.randomUUID so existe em HTTPS ou localhost; pelo IP da rede local
-  // (celular) geramos o identificador com getRandomValues.
   function novoId() {
     if (crypto.randomUUID) return crypto.randomUUID();
     return Array.from(crypto.getRandomValues(new Uint8Array(16)), function (b) {
@@ -31,7 +25,7 @@
 
   const EMOJIS = ["\u{1F44D}", "❤️", "\u{1F602}", "\u{1F62E}", "\u{1F622}"];
 
-  let maisAntiga = null;   // ts da mensagem mais antiga ja carregada
+  let maisAntiga = null;
   let temMais = true;
   const porId = new Map();
 
@@ -51,7 +45,6 @@
 
   function marcaDeStatus(m) {
     if (!m.minha) return "";
-    // "Lida" so quando todos os outros participantes leram.
     const lidaPor = m.status.lida_por || [];
     const outros = PARTICIPANTES.filter(function (id) { return id !== m.de; });
     const lida = outros.length > 0 && outros.every(function (id) { return lidaPor.includes(id); });
@@ -175,7 +168,6 @@
     temMais = dados.tem_mais;
 
     if (antesDe) {
-      // Pagina anterior: insere no topo, de baixo para cima.
       for (let i = dados.mensagens.length - 1; i >= 0; i--) inserir(dados.mensagens[i], false);
     } else {
       dados.mensagens.forEach(function (m) { inserir(m, true); });
@@ -191,7 +183,7 @@
     if (haNaoLida) confirmarLeitura();
   }
 
-  // RN03: so publica o evento; a interface nao espera a gravacao.
+  // RN03
   function confirmar(evento) {
     fetch("/api/conversa/" + encodeURIComponent(CONVERSA) + "/" + evento, { method: "POST" })
       .catch(function () { /* a proxima abertura da conversa confirma de novo */ });
@@ -199,7 +191,6 @@
 
   let leituraPendente = false;
 
-  // "Lida" so vale com a conversa visivel; se estiver oculta, fica para depois.
   function confirmarLeitura() {
     leituraPendente = document.visibilityState !== "visible";
     if (!leituraPendente) confirmar("lida");
@@ -234,13 +225,10 @@
       return null;
     }
     const dados = await resposta.json();
-    // Se o WebSocket ja desenhou, nao sobrescreve com um status mais antigo.
     if (!porId.has(dados.mensagem.id)) inserir(dados.mensagem, true);
     noFim();
     return dados;
   }
-
-  // ---------- formularios ----------
 
   document.getElementById("forma-texto").addEventListener("submit", async function (e) {
     e.preventDefault();
@@ -267,7 +255,7 @@
     corpo.append("arquivo", arquivo);
     corpo.append("client_msg_id", novoId());
 
-    // Metadados medidos aqui e gravados no documento (RN01).
+    // RN01
     try {
       if (tipo === "imagem") {
         const dim = await dimensoesDaImagem(arquivo);
@@ -277,7 +265,6 @@
         corpo.append("duracao_s", await duracaoDoAudio(arquivo));
       }
     } catch (erro) {
-      /* metadados sao opcionais; segue sem eles */
     }
 
     const dados = await enviar(corpo);
@@ -296,7 +283,6 @@
     corpo.append("lon", document.getElementById("lon").value);
     corpo.append("rotulo", document.getElementById("rotulo").value);
     corpo.append("client_msg_id", novoId());
-    // Fecha o painel so se o envio deu certo.
     if (await enviar(corpo)) {
       e.target.classList.add("escondido");
       noFim();
@@ -312,7 +298,7 @@
       const c = new FormData();
       c.append("tipo", "texto");
       c.append("texto", texto);
-      c.append("client_msg_id", mesmoId);   // mesmo identificador nas duas vezes
+      c.append("client_msg_id", mesmoId);
       return c;
     }
     const primeira = await enviar(montar());
@@ -327,8 +313,6 @@
   botaoMais.addEventListener("click", function () {
     if (maisAntiga) carregar(maisAntiga);
   });
-
-  // ---------- reacoes e exclusao ----------
 
   lista.addEventListener("click", async function (e) {
     const alvo = e.target.closest("button");
@@ -382,8 +366,6 @@
     }
   });
 
-  // ---------- menu de anexos e teste de reenvio ----------
-
   const menuAnexo = document.getElementById("menu-anexo");
   const formaArquivo = document.getElementById("forma-arquivo");
   const formaLocal = document.getElementById("forma-local");
@@ -414,8 +396,6 @@
     }
   });
 
-  // ---------- escolha da localizacao ----------
-
   const campoLat = document.getElementById("lat");
   const campoLon = document.getElementById("lon");
   let mapa = null;
@@ -427,7 +407,6 @@
     if (mapa) pino.setLatLng([lat, lon]);
   }
 
-  // Sem internet o Leaflet nao carrega, e os campos continuam funcionando.
   function mostrarMapa() {
     if (typeof L === "undefined") return;
     if (!mapa) {
@@ -447,7 +426,6 @@
   }
 
   document.getElementById("usar-posicao").addEventListener("click", function () {
-    // O navegador so libera o GPS em HTTPS ou localhost.
     if (!window.isSecureContext || !navigator.geolocation) {
       mostrarAviso("Neste endereço o navegador bloqueia o GPS. Toque no mapa para escolher o local.", true);
       return;
@@ -465,8 +443,6 @@
     document.getElementById("forma-reenvio").classList.toggle("escondido");
   });
 
-  // ---------- tempo real ----------
-
   function ligarTempoReal() {
     if (typeof io === "undefined") {
       mostrarAviso("Tempo real indisponível (Socket.IO não carregou). Atualizando a cada 3 s.", true);
@@ -481,9 +457,8 @@
       if (dados.conversa_id !== CONVERSA) return;
       if (porId.has(dados.mensagem.id)) return;
       const m = dados.mensagem;
-      // A carga e transmitida do ponto de vista do autor; ajusta para quem recebe.
       m.minha = m.de === EU;
-      m.pode_apagar = m.minha && m.pode_apagar;
+      m.pode_apagar = painel.dataset.admin === "1" || (m.minha && m.pode_apagar);
       inserir(m, true);
       noFim();
       if (!m.minha) confirmarLeitura();
@@ -494,14 +469,11 @@
     });
     socket.on("status_atualizado", function (dados) {
       if (dados.conversa_id !== CONVERSA) return;
-      // O worker gravou entrega/leitura: recarrega as marcas das minhas mensagens.
       porId.forEach(function (li, id) {
         if (li.classList.contains("minha")) recarregarMensagem(id);
       });
     });
   }
-
-  // ---------- utilitarios de metadados ----------
 
   function dimensoesDaImagem(arquivo) {
     return new Promise(function (resolver, rejeitar) {

@@ -1,0 +1,42 @@
+{% extends "base.html" %}
+{% from "_macros.html" import avatar %}
+{% block titulo %}{{ conversa.nome }} — IGARAPÉ{% endblock %}
+{% block lateral %}{% include "_lateral.html" %}{% endblock %}
+{% block conteudo %}
+<section class="detail-panel">
+  <header class="detail-header">
+    <a class="icon-button" href="{{ url_for('conversa', conversa_id=conversa._id) }}" aria-label="Voltar">‹</a>
+    <div><h2>{{ conversa.nome }}</h2><p>{{ conversa.participantes|length }} participante(s)</p></div>
+  </header>
+  <div class="detail-content">
+    {% if erro %}<div class="aviso erro">{{ erro }}</div>{% endif %}
+    {% if admin %}
+    <form method="post" class="linha-form">
+      <label>Nome do grupo <input name="nome" maxlength="60" required value="{{ conversa.nome }}"></label>
+      <button name="acao" value="renomear">Renomear</button>
+    </form>
+    {% if fora %}
+    <form method="post" class="linha-form">
+      <label>Adicionar pessoa
+        <select name="alvo">{% for u in fora %}<option value="{{ u._id }}">{{ u.nome }}</option>{% endfor %}</select></label>
+      <button name="acao" value="adicionar">Adicionar</button>
+    </form>
+    {% endif %}
+    {% endif %}
+    {% for p in conversa.participantes %}
+    <div class="member-row" data-membro="{{ p.usuario_id }}">
+      {{ avatar(nomes.get(p.usuario_id, p.usuario_id)) }}
+      <span><b>{{ nomes.get(p.usuario_id, p.usuario_id) }}</b><small>{{ 'administrador' if p.papel == 'admin' else 'membro' }}</small></span>
+      {% if admin and p.usuario_id != usuario._id %}
+      <form method="post">
+        <input type="hidden" name="alvo" value="{{ p.usuario_id }}">
+        {% if p.papel != 'admin' %}<button class="acao" name="acao" value="promover">Promover</button>{% endif %}
+        <button class="acao" name="acao" value="remover">Remover</button>
+      </form>
+      {% endif %}
+    </div>
+    {% endfor %}
+    <form method="post"><button class="acao" name="acao" value="sair">Sair do grupo</button></form>
+  </div>
+</section>
+{% endblock %}

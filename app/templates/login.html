@@ -10,17 +10,25 @@
   </div>
   <main class="login-card">
     <p class="eyebrow">Bem-vindo</p>
-    <h1>Quem está entrando?</h1>
-    <p class="login-intro">Escolha um usuário. Para ver a entrega em tempo real, entre com outro em uma janela anônima.</p>
-    <form method="post" class="user-picker">
+    <h1>Entrar</h1>
+    {% if erro %}<div class="aviso erro">{{ erro }}</div>{% endif %}
+    <form method="post" class="auth-form">
+      <label>Telefone <input name="telefone" id="telefone" inputmode="tel" required></label>
+      <label>Senha <input name="senha" id="senha" type="password" required></label>
+      <button type="submit">Entrar</button>
+    </form>
+    <p class="login-intro">Não tem conta? <a href="{{ url_for('cadastro') }}"><b>Cadastre-se</b></a>.<br>
+      Contas de demonstração (senha {{ senha_demo }}): clique para preencher.</p>
+    <div class="user-picker">
       {% for u in usuarios %}
-      <button type="submit" name="usuario_id" value="{{ u._id }}">
+      <button type="button" data-telefone="{{ u.telefone }}"
+              onclick="document.getElementById('telefone').value=this.dataset.telefone;document.getElementById('senha').value='{{ senha_demo }}'">
         {{ avatar(u.nome) }}
         <span><b>{{ u.nome }}</b><small>{{ u.telefone }}</small></span>
         <span>›</span>
       </button>
       {% endfor %}
-    </form>
+    </div>
     <p class="login-footnote">Ambiente de demonstração com dados fictícios</p>
   </main>
 </div>

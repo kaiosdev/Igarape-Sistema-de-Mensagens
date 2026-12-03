@@ -5,10 +5,15 @@
 <section class="detail-panel">
   <header class="detail-header">
     <a class="icon-button" href="{{ url_for('conversas') }}" aria-label="Voltar">‹</a>
-    <div><h2>Novo grupo</h2><p>Os participantes ficam aninhados no documento da conversa (RF02)</p></div>
+    <div><h2>Nova conversa</h2><p>Os participantes ficam aninhados no documento da conversa (RF02)</p></div>
   </header>
   <div class="detail-content">
     {% if erro %}<div class="aviso erro">{{ erro }}</div>{% endif %}
+    <form method="post" action="{{ url_for('nova_conversa') }}" class="linha-form">
+      <label>Conversa individual com
+        <select name="outro">{% for u in outros %}<option value="{{ u._id }}">{{ u.nome }}</option>{% endfor %}</select></label>
+      <button type="submit">Abrir conversa</button>
+    </form>
     <form method="post" class="linha-form">
       <label>Nome do grupo <input name="nome" maxlength="60" required value="{{ request.form.get('nome', '') }}"></label>
       <p class="sub">Participantes (você entra como administrador):</p>

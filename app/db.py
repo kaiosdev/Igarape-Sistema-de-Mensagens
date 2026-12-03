@@ -1,27 +1,23 @@
-"""
-IGARAPE - camada de acesso ao MongoDB.
-
-Este modulo concentra TODAS as operacoes do banco. Cada funcao traz, no
-comentario, o requisito do Tema 4 que ela atende (RF01-RF03, RN01-RN03) e a
-consulta correspondente da secao 4.2 do documento de especificacao (Q1-Q5).
-"""
+"""RF01, RF03, RN01, RN03, Q1, Q5"""
 
 import os
 import time
 import uuid
 from datetime import datetime, timedelta, timezone
 
+from bson.codec_options import CodecOptions, DatetimeConversion
 from pymongo import ASCENDING, DESCENDING, MongoClient
-from pymongo.errors import ConnectionFailure, DuplicateKeyError
+from pymongo.errors import ConnectionFailure, DuplicateKeyError, OperationFailure
 from pymongo.write_concern import WriteConcern
+from werkzeug.security import check_password_hash, generate_password_hash
 
 MONGO_URL = os.environ.get("MONGO_URL", "mongodb://localhost:27017/?replicaSet=rs0")
 NOME_BANCO = os.environ.get("MONGO_DB", "igarape")
 
-# RN02: janela em que o autor ainda pode apagar a mensagem para todos.
+# RN02
 JANELA_APAGAR = timedelta(minutes=15)
 
-# Tipos aceitos em "tipo". O conteudo varia conforme o tipo (RF01).
+# RF01
 TIPOS = ["texto", "imagem", "audio", "documento", "localizacao"]
 TIPOS_MIDIA = ["imagem", "audio", "documento"]
 
@@ -29,22 +25,16 @@ _cliente = None
 
 
 def agora():
-    """Instante atual em UTC. O relogio usado nas regras e sempre o do servidor."""
     return datetime.now(timezone.utc)
 
 
 def conectar(tentativas=30, espera=2):
-    """Conecta ao MongoDB, aguardando o banco subir (util no docker compose)."""
     global _cliente
     if _cliente is not None:
         return _cliente
     ultimo_erro = None
     for tentativa in range(1, tentativas + 1):
         try:
-            # w=1: replicacao assincrona em todas as escritas. O primario confirma
-            # e as replicas recebem depois (prioriza velocidade).
-            # tz_aware: as datas voltam com fuso (UTC), e o navegador converte
-            # para a hora local.
             cliente = MongoClient(MONGO_URL, serverSelectionTimeoutMS=3000, w=1,
                                   tz_aware=True)
             cliente.admin.command("ping")
@@ -61,34 +51,30 @@ def banco():
     return conectar()[NOME_BANCO]
 
 
-# ---------------------------------------------------------------------------
-# 5.1 Indices (secao 4.4 do documento)
-# ---------------------------------------------------------------------------
-
 def criar_indices():
     bd = banco()
 
     bd.usuarios.create_index([("telefone", ASCENDING)], unique=True, name="ux_telefone")
 
-    # Q2: lista de conversas do usuario, ordenada por atividade. Indice multichave.
+    # Q2
     bd.conversas.create_index(
         [("participantes.usuario_id", ASCENDING), ("ultima_mensagem.ts", DESCENDING)],
         name="ix_conv_user_ts",
     )
 
-    # Q1: abrir conversa e paginar.
+    # Q1
     bd.mensagens.create_index(
         [("conversa_id", ASCENDING), ("ts", DESCENDING)], name="ix_msg_conv_ts"
     )
 
-    # Q4 + RNF07: o reenvio da mesma mensagem nao pode duplicar.
+    # Q4, RNF07
     bd.mensagens.create_index(
         [("conversa_id", ASCENDING), ("client_msg_id", ASCENDING)],
         unique=True,
         name="ux_msg_client",
     )
 
-    # Q3: galeria de midias da conversa.
+    # Q3
     bd.mensagens.create_index(
         [("conversa_id", ASCENDING), ("tipo", ASCENDING), ("ts", DESCENDING)],
         name="ix_msg_conv_tipo_ts",
@@ -98,10 +84,7 @@ def criar_indices():
 
 
 def aplicar_validador():
-    """
-    RNF03: o esquema e flexivel onde o requisito exige variacao (conteudo) e
-    rigoroso onde a aplicacao depende do campo.
-    """
+    """RNF03"""
     bd = banco()
     for colecao in ("usuarios", "conversas", "mensagens"):
         if colecao not in bd.list_collection_names():
@@ -118,7 +101,7 @@ def aplicar_validador():
                     "de": {"bsonType": "string"},
                     "ts": {"bsonType": "date"},
                     "tipo": {"enum": TIPOS},
-                    # conteudo: sem schema declarado, varia por tipo (RF01)
+                    # RF01
                 },
             }
         },
@@ -126,18 +109,12 @@ def aplicar_validador():
     })
 
 
-# ---------------------------------------------------------------------------
-# RF02 - criar grupo de conversa
-# ---------------------------------------------------------------------------
+# RF02
 
 MAX_PARTICIPANTES = 256
 
 
 def criar_grupo(nome, criador, membros):
-    """
-    Os participantes ficam aninhados no documento da conversa. So entram ids de
-    usuarios existentes; quem cria vira admin. Devolve o _id do grupo.
-    """
     bd = banco()
     ids = [criador] + [u["_id"] for u in bd.usuarios.find(
         {"_id": {"$in": membros, "$ne": criador}}, {"_id": 1})]
@@ -161,23 +138,145 @@ def criar_grupo(nome, criador, membros):
              "nao_lidas": 0, "ultima_leitura": momento}
             for u in ids
         ],
-        # Faz o grupo novo aparecer no topo da lista (Q2).
+        # Q2
         "ultima_mensagem": {"de": criador, "tipo": "texto",
                             "previa": "Grupo criado", "ts": momento},
     })
     return conversa_id
 
 
-# ---------------------------------------------------------------------------
-# RF01 - enviar mensagem (create)
-# ---------------------------------------------------------------------------
+def abrir_individual(usuario_id, outro_id):
+    bd = banco()
+    if usuario_id == outro_id or not buscar_usuario(outro_id):
+        raise ValueError("Escolha outra pessoa.")
+    existente = bd.conversas.find_one({
+        "tipo": "individual",
+        "participantes.usuario_id": {"$all": [usuario_id, outro_id]},
+    }, {"_id": 1})
+    if existente:
+        return existente["_id"]
+    momento = agora()
+    conversa_id = f"cnv-{uuid.uuid4().hex[:12]}"
+    bd.conversas.insert_one({
+        "_id": conversa_id, "tipo": "individual", "nome": None, "criada_em": momento,
+        "participantes": [
+            {"usuario_id": u, "papel": "membro", "nao_lidas": 0, "ultima_leitura": momento}
+            for u in (usuario_id, outro_id)
+        ],
+        "ultima_mensagem": {"de": usuario_id, "tipo": "texto",
+                            "previa": "Conversa iniciada", "ts": momento},
+    })
+    return conversa_id
+
+
+def eh_admin(conversa, usuario_id):
+    return bool(conversa) and conversa.get("tipo") == "grupo" and any(
+        p["usuario_id"] == usuario_id and p.get("papel") == "admin"
+        for p in conversa.get("participantes", []))
+
+
+def _exigir_admin(conversa_id, usuario_id):
+    if not eh_admin(buscar_conversa(conversa_id), usuario_id):
+        raise ValueError("Apenas o administrador do grupo pode fazer isso.")
+
+
+def renomear_grupo(conversa_id, admin_id, nome):
+    _exigir_admin(conversa_id, admin_id)
+    nome = nome.strip()
+    if not nome:
+        raise ValueError("Informe o nome do grupo.")
+    banco().conversas.update_one({"_id": conversa_id}, {"$set": {"nome": nome[:60]}})
+
+
+def adicionar_participante(conversa_id, admin_id, novo_id):
+    _exigir_admin(conversa_id, admin_id)
+    if not buscar_usuario(novo_id):
+        raise ValueError("Usuario inexistente.")
+    resultado = banco().conversas.update_one(
+        {"_id": conversa_id,
+         "participantes.usuario_id": {"$ne": novo_id},
+         f"participantes.{MAX_PARTICIPANTES - 1}": {"$exists": False}},
+        {"$push": {"participantes": {"usuario_id": novo_id, "papel": "membro",
+                                     "nao_lidas": 0, "ultima_leitura": agora()}}},
+    )
+    if not resultado.modified_count:
+        raise ValueError("A pessoa ja participa ou o grupo esta cheio.")
+
+
+def promover_participante(conversa_id, admin_id, alvo_id):
+    _exigir_admin(conversa_id, admin_id)
+    banco().conversas.update_one(
+        {"_id": conversa_id, "participantes.usuario_id": alvo_id},
+        {"$set": {"participantes.$.papel": "admin"}})
+
+
+def remover_participante(conversa_id, admin_id, alvo_id):
+    _exigir_admin(conversa_id, admin_id)
+    if alvo_id == admin_id:
+        raise ValueError("Para sair, use Sair do grupo.")
+    banco().conversas.update_one(
+        {"_id": conversa_id}, {"$pull": {"participantes": {"usuario_id": alvo_id}}})
+
+
+def sair_do_grupo(conversa_id, usuario_id):
+    bd = banco()
+    bd.conversas.update_one(
+        {"_id": conversa_id, "tipo": "grupo"},
+        {"$pull": {"participantes": {"usuario_id": usuario_id}}})
+    bd.conversas.update_one(
+        {"_id": conversa_id, "tipo": "grupo", "participantes.0": {"$exists": True},
+         "participantes.papel": {"$ne": "admin"}},
+        {"$set": {"participantes.0.papel": "admin"}})
+
+
+SENHA_DEMO = "1234"
+
+
+def normalizar_telefone(telefone):
+    digitos = "".join(c for c in telefone or "" if c.isdigit())
+    if len(digitos) in (10, 11):
+        digitos = "55" + digitos
+    return "+" + digitos
+
+
+def cadastrar_usuario(nome, telefone, senha):
+    nome = (nome or "").strip()
+    telefone = normalizar_telefone(telefone)
+    if not nome:
+        raise ValueError("Informe o nome.")
+    if len(telefone) < 13:
+        raise ValueError("Informe o telefone com DDD.")
+    if len(senha or "") < 4:
+        raise ValueError("A senha precisa de pelo menos 4 caracteres.")
+    usuario_id = f"usr-{uuid.uuid4().hex[:10]}"
+    try:
+        banco().usuarios.insert_one({
+            "_id": usuario_id, "nome": nome[:60], "telefone": telefone,
+            "senha_hash": generate_password_hash(senha)})
+    except DuplicateKeyError:
+        raise ValueError("Ja existe uma conta com esse telefone.")
+    return usuario_id
+
+
+def autenticar(telefone, senha):
+    usuario = banco().usuarios.find_one({"telefone": normalizar_telefone(telefone)})
+    if usuario and check_password_hash(usuario.get("senha_hash", ""), senha or ""):
+        return usuario["_id"]
+    return None
+
+
+def garantir_senhas():
+    bd = banco()
+    for u in bd.usuarios.find({"senha_hash": {"$exists": False}}, {"_id": 1}):
+        bd.usuarios.update_one(
+            {"_id": u["_id"]},
+            {"$set": {"senha_hash": generate_password_hash(SENHA_DEMO)}})
+
+
+# RF01
 
 def enviar_mensagem(conversa_id, de, tipo, conteudo, client_msg_id):
-    """
-    Grava a mensagem com writeConcern 1 (replicacao assincrona: nao espera as
-    replicas) e atualiza a previa da conversa. Se a mensagem for reenviada apos uma
-    falha de rede, o indice unico a rejeita e devolvemos a ja gravada (Q4).
-    """
+    """Q4"""
     bd = banco()
     documento = {
         "conversa_id": conversa_id,
@@ -200,7 +299,7 @@ def enviar_mensagem(conversa_id, de, tipo, conteudo, client_msg_id):
         existente = q4_buscar_por_client_id(conversa_id, client_msg_id)
         return existente, True
 
-    # Previa da conversa (Q2) + contador de nao lidas dos outros participantes.
+    # Q2
     bd.conversas.update_one(
         {"_id": conversa_id},
         {
@@ -221,7 +320,6 @@ def enviar_mensagem(conversa_id, de, tipo, conteudo, client_msg_id):
 
 
 def previa_de(tipo, conteudo):
-    """Texto curto exibido na lista de conversas."""
     if tipo == "texto":
         texto = conteudo.get("texto", "")
         return texto[:60]
@@ -237,19 +335,9 @@ def previa_de(tipo, conteudo):
     return tipo
 
 
-# ---------------------------------------------------------------------------
-# Q1 - abrir conversa e paginar (RF01.4)
-# ---------------------------------------------------------------------------
+# Q1, RF01
 
 def q1_mensagens(conversa_id, antes_de=None, limite=50, usuario_id=None):
-    """
-    Pagina pelo instante da mensagem mais antiga da pagina anterior, e nao por
-    skip: com skip, a pagina 20 obrigaria o banco a percorrer e descartar as
-    1.000 primeiras mensagens.
-
-    Mensagens apagadas continuam na lista para que a conversa mantenha a ordem
-    e exiba "esta mensagem foi apagada".
-    """
     filtro = filtro_q1(conversa_id, antes_de, usuario_id)
     cursor = banco().mensagens.find(filtro).sort("ts", DESCENDING).limit(limite)
     return list(cursor)
@@ -263,15 +351,13 @@ def filtro_q1(conversa_id, antes_de=None, usuario_id=None):
 
 
 def sem_ocultas(filtro, usuario_id):
-    """RN02: omite o que o usuario apagou so para ele."""
+    """RN02"""
     if usuario_id is not None:
         filtro["oculta_para"] = {"$ne": usuario_id}
     return filtro
 
 
-# ---------------------------------------------------------------------------
-# Q2 - lista de conversas do usuario (RF02)
-# ---------------------------------------------------------------------------
+# Q2, RF02
 
 def pipeline_q2(usuario_id, limite=30):
     return [
@@ -313,11 +399,6 @@ def q2_conversas(usuario_id, limite=30):
 
 
 def ajustar_previas(conversas, usuario_id):
-    """
-    A previa gravada na conversa e comum a todos. Quando o usuario apagou a
-    ultima mensagem so para ele, monta a previa dele com a anterior visivel,
-    sem alterar o documento.
-    """
     ultimas = [c["ultima_mensagem"]["mensagem_id"] for c in conversas
                if c.get("ultima_mensagem", {}).get("mensagem_id")]
     ocultas = {m["_id"] for m in banco().mensagens.find(
@@ -336,7 +417,6 @@ def ajustar_previas(conversas, usuario_id):
 
 
 def total_nao_lidas(usuario_id):
-    """Numero exibido no icone do app."""
     resultado = list(
         banco().conversas.aggregate(
             [
@@ -350,9 +430,7 @@ def total_nao_lidas(usuario_id):
     return resultado[0]["total"] if resultado else 0
 
 
-# ---------------------------------------------------------------------------
-# Q3 - galeria de midias (RN01)
-# ---------------------------------------------------------------------------
+# Q3, RN01
 
 def filtro_q3(conversa_id, usuario_id=None):
     return sem_ocultas({
@@ -372,9 +450,7 @@ def q3_midias(conversa_id, limite=30, usuario_id=None):
     return list(cursor)
 
 
-# ---------------------------------------------------------------------------
-# Q4 - a mensagem ja foi gravada? (RNF07)
-# ---------------------------------------------------------------------------
+# Q4, RNF07
 
 def filtro_q4(conversa_id, client_msg_id):
     return {"conversa_id": conversa_id, "client_msg_id": client_msg_id}
@@ -384,26 +460,21 @@ def q4_buscar_por_client_id(conversa_id, client_msg_id):
     return banco().mensagens.find_one(filtro_q4(conversa_id, client_msg_id))
 
 
-# ---------------------------------------------------------------------------
-# Q5 / RN02 - apagar para todos dentro de 15 minutos
-# ---------------------------------------------------------------------------
+# Q5, RN02
 
 def apagar_para_todos(mensagem_id, usuario_id):
-    """
-    A regra dos 15 minutos e condicao do proprio updateOne, o que a torna
-    atomica: nao ha intervalo entre verificar e apagar, e o relogio e o do
-    servidor, nunca o do aparelho.
-
-    Devolve (apagou, motivo).
-    """
     limite = agora() - JANELA_APAGAR
+    alvo = banco().mensagens.find_one({"_id": mensagem_id}, {"conversa_id": 1})
+    admin = bool(alvo) and eh_admin(buscar_conversa(alvo["conversa_id"]), usuario_id)
+    filtro = {
+        "_id": mensagem_id,
+        "ts": {"$gte": limite},
+        "apagada": None,
+    }
+    if not admin:
+        filtro["de"] = usuario_id
     resultado = banco().mensagens.update_one(
-        {
-            "_id": mensagem_id,
-            "de": usuario_id,        # so o autor apaga para todos
-            "ts": {"$gte": limite},  # RN02: janela de 15 minutos
-            "apagada": None,
-        },
+        filtro,
         {
             "$set": {
                 "apagada": {"em": agora(), "por": usuario_id, "escopo": "todos"},
@@ -413,8 +484,7 @@ def apagar_para_todos(mensagem_id, usuario_id):
     )
     if resultado.modified_count:
         mensagem = banco().mensagens.find_one({"_id": mensagem_id}, {"conversa_id": 1})
-        # Troca a previa (Q2) so se a mensagem apagada ainda for a ultima; a
-        # condicao no filtro evita sobrescrever uma mensagem mais nova.
+        # Q2
         banco().conversas.update_one(
             {"_id": mensagem["conversa_id"],
              "ultima_mensagem.mensagem_id": mensagem_id},
@@ -422,20 +492,19 @@ def apagar_para_todos(mensagem_id, usuario_id):
         )
         return True, "apagada"
 
-    # Nao apagou: descobre por que, para dar uma mensagem util na interface.
     mensagem = banco().mensagens.find_one({"_id": mensagem_id})
     if mensagem is None:
         return False, "Mensagem nao encontrada."
     if mensagem.get("apagada"):
         return False, "Esta mensagem ja foi apagada."
-    if mensagem["de"] != usuario_id:
-        return False, "Apenas o autor pode apagar a mensagem para todos."
+    if mensagem["de"] != usuario_id and not admin:
+        return False, "Apenas o autor ou o administrador do grupo pode apagar para todos."
     return False, "Fora da janela de 15 minutos: so e possivel apagar no seu aparelho."
 
 
-def pode_apagar_para_todos(mensagem, usuario_id):
-    """Mesma regra da RN02, usada so para decidir se o botao aparece."""
-    if mensagem.get("apagada") or mensagem["de"] != usuario_id:
+def pode_apagar_para_todos(mensagem, usuario_id, admin=False):
+    """RN02"""
+    if mensagem.get("apagada") or (mensagem["de"] != usuario_id and not admin):
         return False
     ts = mensagem["ts"]
     if ts.tzinfo is None:
@@ -444,24 +513,15 @@ def pode_apagar_para_todos(mensagem, usuario_id):
 
 
 def apagar_para_mim(mensagem_id, usuario_id):
-    """RN02: exclusao local, sem prazo. A mensagem continua para os outros."""
+    """RN02"""
     banco().mensagens.update_one(
         {"_id": mensagem_id}, {"$addToSet": {"oculta_para": usuario_id}}
     )
 
 
-# ---------------------------------------------------------------------------
-# RF03 - reacoes
-# ---------------------------------------------------------------------------
+# RF03
 
 def reagir(mensagem_id, usuario_id, emoji):
-    """
-    Duas sentencas idempotentes, sem leitura seguida de escrita, o que evita a
-    anomalia de atualizacao perdida quando duas pessoas reagem ao mesmo tempo.
-
-    1. Cria o emoji ja com o usuario, e so casa se o emoji ainda nao existir.
-    2. Acrescenta o usuario a um emoji existente, sem duplicar ($addToSet).
-    """
     colecao = banco().mensagens
     criou = colecao.update_one(
         {"_id": mensagem_id, "reacoes.emoji": {"$ne": emoji}},
@@ -481,7 +541,6 @@ def remover_reacao(mensagem_id, usuario_id, emoji):
         {"_id": mensagem_id, "reacoes.emoji": emoji},
         {"$pull": {"reacoes.$.usuarios": usuario_id}},
     )
-    # Descarta o emoji que ficou sem ninguem.
     colecao.update_one(
         {"_id": mensagem_id}, {"$pull": {"reacoes": {"usuarios": {"$size": 0}}}}
     )
@@ -501,16 +560,10 @@ def alternar_reacao(mensagem_id, usuario_id, emoji):
     return reagir(mensagem_id, usuario_id, emoji)
 
 
-# ---------------------------------------------------------------------------
-# RN03 - status de entrega e leitura, gravado pelo worker (assincrono)
-# ---------------------------------------------------------------------------
+# RN03
 
 def marcar_entregue(conversa_id, usuario_id):
-    """
-    writeConcern 1 = replicacao assincrona: confirma no primario e propaga em
-    segundo plano. Perder um "entregue" e tolerado; a RN03 pede que isso nao
-    bloqueie a interface.
-    """
+    """RN03"""
     colecao = banco().mensagens.with_options(write_concern=WriteConcern(w=1))
     resultado = colecao.update_many(
         {"conversa_id": conversa_id, "de": {"$ne": usuario_id}},
@@ -520,8 +573,6 @@ def marcar_entregue(conversa_id, usuario_id):
 
 
 def marcar_lida(conversa_id, usuario_id):
-    """$addToSet torna a operacao idempotente: a fila pode entregar o mesmo
-    evento duas vezes, e marcar "lido" de novo nao muda nada."""
     bd = banco()
     colecao = bd.mensagens.with_options(write_concern=WriteConcern(w=1))
     resultado = colecao.update_many(
@@ -540,16 +591,12 @@ def marcar_lida(conversa_id, usuario_id):
     return resultado.modified_count
 
 
-# ---------------------------------------------------------------------------
-# Consultas auxiliares da interface
-# ---------------------------------------------------------------------------
-
 def listar_usuarios():
-    return list(banco().usuarios.find().sort("nome", ASCENDING))
+    return list(banco().usuarios.find({}, {"senha_hash": 0}).sort("nome", ASCENDING))
 
 
 def buscar_usuario(usuario_id):
-    return banco().usuarios.find_one({"_id": usuario_id})
+    return banco().usuarios.find_one({"_id": usuario_id}, {"senha_hash": 0})
 
 
 def buscar_conversa(conversa_id):
@@ -566,18 +613,24 @@ def mapa_de_nomes():
     return {u["_id"]: u["nome"] for u in banco().usuarios.find({}, {"nome": 1})}
 
 
-# ---------------------------------------------------------------------------
-# Diagnostico: explain() das consultas criticas (secao 4.4)
-# ---------------------------------------------------------------------------
-
 def explicar_consultas(conversa_id, usuario_id):
-    """
-    Executa Q1 a Q5 com explain("executionStats") para demonstrar, ao vivo,
-    que cada plano usa IXSCAN (e nao COLLSCAN) e que o numero de documentos
-    examinados fica proximo do numero de documentos devolvidos.
-    """
+    """Q1, Q5"""
     bd = banco()
     saida = []
+
+    def sem_indice(colecao, filtro):
+        plano = bd.command("explain", {"find": colecao, "filter": filtro,
+                                       "hint": {"$natural": 1}},
+                           verbosity="executionStats")
+        return (_procurar(plano, "executionStats") or {}).get("totalDocsExamined", 0)
+
+    varredura = {
+        "Q1": ("mensagens", filtro_q1(conversa_id)),
+        "Q2": ("conversas", {"participantes.usuario_id": usuario_id}),
+        "Q3": ("mensagens", filtro_q3(conversa_id)),
+        "Q4": ("mensagens", filtro_q4(conversa_id, "cli-0007")),
+        "Q5": ("mensagens", {"conversa_id": conversa_id, "client_msg_id": "cli-0119"}),
+    }
 
     def resumir(nome, descricao, indice_esperado, explicacao):
         stats = _procurar(explicacao, "executionStats") or {}
@@ -592,6 +645,7 @@ def explicar_consultas(conversa_id, usuario_id):
                 "examinados": stats.get("totalDocsExamined"),
                 "chaves_examinadas": stats.get("totalKeysExamined"),
                 "ms": stats.get("executionTimeMillis"),
+                "sem_indice": sem_indice(*varredura[nome]),
             }
         )
 
@@ -646,14 +700,45 @@ def explicar_consultas(conversa_id, usuario_id):
     return saida
 
 
-def _procurar(no, chave):
-    """
-    Procura a primeira ocorrencia de uma chave em qualquer nivel do explain.
+def formatos_de_mensagem():
+    """RF01"""
+    return list(banco().mensagens.aggregate([
+        {"$match": {"apagada": None}},
+        {"$sort": {"ts": DESCENDING}},
+        {"$group": {"_id": "$tipo", "total": {"$sum": 1},
+                    "exemplo": {"$first": "$conteudo"}}},
+        {"$sort": {"total": DESCENDING}},
+    ]))
 
-    O formato do explain muda conforme o comando: um find traz queryPlanner no
-    topo, enquanto um aggregate pode embrulhar tudo dentro de stages[0].$cursor.
-    Percorrer a arvore inteira evita depender desse detalhe.
-    """
+
+def situacao_replicas():
+    try:
+        estado = conectar().admin.command("replSetGetStatus", codec_options=CodecOptions(
+            datetime_conversion=DatetimeConversion.DATETIME_AUTO,
+            unicode_decode_error_handler="replace"))
+    except OperationFailure:
+        return {"nome": None, "nos": []}
+    primario = next((m for m in estado["members"] if m["stateStr"] == "PRIMARY"), None)
+    nos = []
+    for m in estado["members"]:
+        atraso = None
+        if primario and m["stateStr"] == "SECONDARY" and m["health"] == 1:
+            atraso = max(0, (primario["optimeDate"] - m["optimeDate"]).total_seconds())
+        nos.append({"host": m["name"], "papel": m["stateStr"],
+                    "vivo": m["health"] == 1, "atraso_s": atraso})
+    return {"nome": estado["set"], "nos": nos}
+
+
+def derrubar_primario():
+    if situacao_replicas()["nome"] != "igarape-local":
+        raise ValueError("Disponivel apenas no replica set local de demonstracao.")
+    try:
+        conectar().admin.command("shutdown", force=True, timeoutSecs=0)
+    except ConnectionFailure:
+        pass
+
+
+def _procurar(no, chave):
     if isinstance(no, dict):
         if chave in no:
             return no[chave]
@@ -670,7 +755,6 @@ def _procurar(no, chave):
 
 
 def estagio_de(explicacao):
-    """IXSCAN (usou indice) ou COLLSCAN (varreu a colecao)."""
     if _procurar(explicacao, "indexName") is not None:
         return "IXSCAN"
     plano = _procurar(explicacao, "winningPlan")

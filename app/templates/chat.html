@@ -7,6 +7,7 @@
 <section class="chat-panel chat"
          data-conversa="{{ conversa._id }}"
          data-usuario="{{ usuario._id }}"
+         data-admin="{{ 1 if admin else 0 }}"
          data-nomes='{{ nomes | tojson }}'
          data-participantes='{{ conversa.participantes | map(attribute="usuario_id") | list | tojson }}'>
   <header class="chat-header">
@@ -16,6 +17,7 @@
       <strong>{{ nome }}</strong>
       <span>{{ conversa.participantes | length }} participante(s) · {{ conversa.tipo }}</span>
     </div>
+    {% if conversa.tipo == 'grupo' %}<a class="acao" href="{{ url_for('gerir_grupo', conversa_id=conversa._id) }}">Grupo</a>{% endif %}
     <a class="acao" href="{{ url_for('midias', conversa_id=conversa._id) }}">Mídias</a>
   </header>
 

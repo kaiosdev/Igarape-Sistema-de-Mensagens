@@ -1,9 +1,4 @@
-"""
-IGARAPE - aplicacao Flask + Socket.IO.
-
-Rotas HTTP para o CRUD e canal WebSocket para a entrega em tempo real (RF02).
-Toda a conversa com o MongoDB fica em db.py.
-"""
+"""RF02"""
 
 import os
 import uuid
@@ -18,17 +13,14 @@ from flask import (
 from flask_socketio import SocketIO, join_room
 from werkzeug.utils import secure_filename
 
-from . import db, seed, worker
-
-PASTA_MIDIA = Path(os.environ.get("PASTA_MIDIA", "/dados/midia")).resolve()
-PASTA_MIDIA.mkdir(parents=True, exist_ok=True)
+from . import armazenamento, db, seed, worker
 
 EXTENSOES = {
     "imagem": {".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg"},
     "audio": {".ogg", ".mp3", ".m4a", ".wav", ".webm"},
     "documento": {".pdf", ".txt", ".csv", ".zip", ".docx", ".xlsx", ".pptx"},
 }
-LIMITE_UPLOAD = 16 * 1024 * 1024  # 16 MB
+LIMITE_UPLOAD = 16 * 1024 * 1024
 
 app = Flask(__name__)
 app.config["SECRET_KEY"] = os.environ.get("SECRET_KEY", "igarape-poc")
@@ -36,11 +28,9 @@ app.config["MAX_CONTENT_LENGTH"] = LIMITE_UPLOAD
 socketio = SocketIO(app, cors_allowed_origins="*", async_mode="threading")
 
 
-# ---------------------------------------------------------------------------
-# Serializacao
-# ---------------------------------------------------------------------------
-
-def mensagem_para_json(mensagem, usuario_id):
+def mensagem_para_json(mensagem, usuario_id, admin=None):
+    if admin is None:
+        admin = db.eh_admin(db.buscar_conversa(mensagem["conversa_id"]), usuario_id)
     apagada = mensagem.get("apagada")
     return {
         "id": str(mensagem["_id"]),
@@ -57,7 +47,7 @@ def mensagem_para_json(mensagem, usuario_id):
         "status": mensagem.get("status", {"entregue_a": [], "lida_por": []}),
         "apagada": bool(apagada),
         "minha": mensagem["de"] == usuario_id,
-        "pode_apagar": db.pode_apagar_para_todos(mensagem, usuario_id),
+        "pode_apagar": db.pode_apagar_para_todos(mensagem, usuario_id, admin),
     }
 
 
@@ -73,7 +63,7 @@ def exige_login():
 
 
 def publicar_status(tipo, conversa_id, usuario_id):
-    """RN03: entrega o evento ao worker e retorna sem esperar a escrita."""
+    """RN03"""
     worker.publicar({"tipo": tipo, "conversa_id": conversa_id, "usuario_id": usuario_id})
 
 
@@ -100,10 +90,6 @@ def para_object_id(valor):
         abort(400, "Identificador de mensagem invalido.")
 
 
-# ---------------------------------------------------------------------------
-# Telas
-# ---------------------------------------------------------------------------
-
 @app.route("/")
 def inicio():
     if not usuario_atual():
@@ -113,12 +99,33 @@ def inicio():
 
 @app.route("/login", methods=["GET", "POST"])
 def login():
+    erro = None
     if request.method == "POST":
-        usuario_id = request.form.get("usuario_id")
-        if db.buscar_usuario(usuario_id):
+        usuario_id = db.autenticar(request.form.get("telefone"), request.form.get("senha"))
+        if usuario_id:
+            session.clear()
             session["usuario_id"] = usuario_id
             return redirect(url_for("conversas"))
-    return render_template("login.html", usuarios=db.listar_usuarios())
+        erro = "Telefone ou senha incorretos."
+    demo = [u for u in db.listar_usuarios() if u["_id"].startswith("usr-000")]
+    return render_template("login.html", usuarios=demo, erro=erro,
+                           senha_demo=db.SENHA_DEMO)
+
+
+@app.route("/cadastro", methods=["GET", "POST"])
+def cadastro():
+    erro = None
+    if request.method == "POST":
+        try:
+            usuario_id = db.cadastrar_usuario(
+                request.form.get("nome"), request.form.get("telefone"),
+                request.form.get("senha"))
+            session.clear()
+            session["usuario_id"] = usuario_id
+            return redirect(url_for("conversas"))
+        except ValueError as e:
+            erro = str(e)
+    return render_template("cadastro.html", erro=erro)
 
 
 @app.route("/sair")
@@ -128,9 +135,9 @@ def sair():
 
 
 def lista_lateral(usuario_id):
-    """Q2 e total de nao lidas, exibidos na coluna da esquerda."""
+    """Q2"""
     conversas = db.q2_conversas(usuario_id)
-    # RN03: exibir a lista significa que o app recebeu o que estava pendente.
+    # RN03
     for c in conversas:
         if c.get("nao_lidas"):
             publicar_status("entregue", c["_id"], usuario_id)
@@ -153,7 +160,7 @@ def conversas():
 
 @app.route("/grupo/novo", methods=["GET", "POST"])
 def novo_grupo():
-    """RF02 - criacao de grupo."""
+    """RF02"""
     usuario_id = exige_login()
     erro = None
     if request.method == "POST":
@@ -183,7 +190,67 @@ def conversa(conversa_id):
         "chat.html",
         usuario=db.buscar_usuario(usuario_id),
         conversa=conversa,
+        admin=db.eh_admin(conversa, usuario_id),
         nomes=db.mapa_de_nomes(),
+        **lista_lateral(usuario_id),
+    )
+
+
+@app.route("/conversa/nova", methods=["POST"])
+def nova_conversa():
+    usuario_id = exige_login()
+    try:
+        conversa_id = db.abrir_individual(usuario_id, request.form.get("outro"))
+    except ValueError as e:
+        abort(400, str(e))
+    return redirect(url_for("conversa", conversa_id=conversa_id))
+
+
+def tirar_da_sala(conversa_id, usuario_id):
+    sala = sala_do_usuario(usuario_id)
+    for sid, _ in list(socketio.server.manager.get_participants("/", sala)):
+        socketio.server.leave_room(sid, conversa_id, namespace="/")
+    socketio.emit("removido_do_grupo", {"conversa_id": conversa_id}, to=sala)
+
+
+@app.route("/conversa/<conversa_id>/grupo", methods=["GET", "POST"])
+def gerir_grupo(conversa_id):
+    usuario_id = exige_login()
+    conversa = exige_participante(conversa_id, usuario_id)
+    if conversa["tipo"] != "grupo":
+        abort(404)
+    erro = None
+    if request.method == "POST":
+        acao = request.form.get("acao")
+        alvo = request.form.get("alvo")
+        try:
+            if acao == "renomear":
+                db.renomear_grupo(conversa_id, usuario_id, request.form.get("nome", ""))
+            elif acao == "adicionar":
+                db.adicionar_participante(conversa_id, usuario_id, alvo)
+            elif acao == "promover":
+                db.promover_participante(conversa_id, usuario_id, alvo)
+            elif acao == "remover":
+                db.remover_participante(conversa_id, usuario_id, alvo)
+                tirar_da_sala(conversa_id, alvo)
+            elif acao == "sair":
+                db.sair_do_grupo(conversa_id, usuario_id)
+                tirar_da_sala(conversa_id, usuario_id)
+                return redirect(url_for("conversas"))
+            else:
+                abort(400)
+            return redirect(url_for("gerir_grupo", conversa_id=conversa_id))
+        except ValueError as e:
+            erro = str(e)
+    dentro = {p["usuario_id"] for p in conversa["participantes"]}
+    return render_template(
+        "gerir_grupo.html",
+        usuario=db.buscar_usuario(usuario_id),
+        conversa=conversa,
+        admin=db.eh_admin(conversa, usuario_id),
+        fora=[u for u in db.listar_usuarios() if u["_id"] not in dentro],
+        nomes=db.mapa_de_nomes(),
+        erro=erro,
         **lista_lateral(usuario_id),
     )
 
@@ -208,13 +275,16 @@ def diagnostico():
     try:
         linhas = db.explicar_consultas("cnv-8f3a21", usuario_id)
         erro = None
-    except Exception as e:          # pragma: no cover - depende do servidor
+    except Exception as e:
         linhas, erro = [], str(e)
     return render_template(
         "diagnostico.html",
         usuario=db.buscar_usuario(usuario_id),
         linhas=linhas,
         erro=erro,
+        formatos=db.formatos_de_mensagem(),
+        replicas=db.situacao_replicas(),
+        nuvem=armazenamento.BUCKET,
         indices={
             "mensagens": sorted(db.banco().mensagens.index_information()),
             "conversas": sorted(db.banco().conversas.index_information()),
@@ -225,18 +295,36 @@ def diagnostico():
 
 @app.route("/midia/<path:nome>")
 def servir_midia(nome):
-    # RN01: o arquivo vive fora do banco. Aqui ele e servido do disco, no lugar
-    # do armazenamento de objetos descrito na arquitetura.
-    return send_from_directory(PASTA_MIDIA, nome)
+    # RN01
+    if armazenamento.na_nuvem():
+        return redirect(armazenamento.url_temporaria(nome))
+    return send_from_directory(armazenamento.PASTA, nome)
 
 
-# ---------------------------------------------------------------------------
-# API
-# ---------------------------------------------------------------------------
+@app.get("/api/replicas")
+def api_replicas():
+    exige_login()
+    try:
+        return jsonify(db.situacao_replicas())
+    except Exception:
+        return jsonify({"nome": "eleicao", "nos": []}), 503
+
+
+@app.post("/api/replicas/derrubar-primario")
+def api_derrubar_primario():
+    exige_login()
+    if request.remote_addr != "127.0.0.1":
+        abort(403)
+    try:
+        db.derrubar_primario()
+    except ValueError as e:
+        return jsonify({"erro": str(e)}), 409
+    return "", 202
+
 
 @app.get("/api/conversa/<conversa_id>/mensagens")
 def api_mensagens(conversa_id):
-    """Q1 - abre a conversa e pagina pelo instante, nunca por skip."""
+    """Q1"""
     usuario_id = exige_login()
     exige_participante(conversa_id, usuario_id)
 
@@ -248,10 +336,9 @@ def api_mensagens(conversa_id):
 
     mensagens = db.q1_mensagens(conversa_id, antes_de=corte, limite=50,
                                 usuario_id=usuario_id)
-    mensagens.reverse()  # exibir da mais antiga para a mais recente
+    mensagens.reverse()
 
-    # RN03: o app recebeu as mensagens. A leitura e confirmada a parte, pelo
-    # navegador, quando a conversa esta visivel.
+    # RN03
     publicar_status("entregue", conversa_id, usuario_id)
 
     return jsonify({
@@ -262,7 +349,7 @@ def api_mensagens(conversa_id):
 
 @app.post("/api/conversa/<conversa_id>/entregue")
 def api_entregue(conversa_id):
-    """RN03 - o app do destinatario confirma que recebeu a mensagem."""
+    """RN03"""
     usuario_id = exige_login()
     exige_participante(conversa_id, usuario_id)
     publicar_status("entregue", conversa_id, usuario_id)
@@ -271,7 +358,7 @@ def api_entregue(conversa_id):
 
 @app.post("/api/conversa/<conversa_id>/lida")
 def api_lida(conversa_id):
-    """RN03 - o destinatario confirma a leitura; quem grava e o worker."""
+    """RN03"""
     usuario_id = exige_login()
     exige_participante(conversa_id, usuario_id)
     publicar_status("lida", conversa_id, usuario_id)
@@ -280,7 +367,7 @@ def api_lida(conversa_id):
 
 @app.post("/api/conversa/<conversa_id>/mensagens")
 def api_enviar(conversa_id):
-    """RF01 - envia mensagem de qualquer tipo."""
+    """RF01"""
     usuario_id = exige_login()
     exige_participante(conversa_id, usuario_id)
 
@@ -288,7 +375,7 @@ def api_enviar(conversa_id):
     if tipo not in db.TIPOS:
         abort(400, f"Tipo invalido: {tipo}")
 
-    # client_msg_id vem do aparelho; reenviar o mesmo nao duplica (RNF07/Q4).
+    # RNF07, Q4
     client_msg_id = request.form.get("client_msg_id") or str(uuid.uuid4())
 
     if tipo == "texto":
@@ -316,23 +403,18 @@ def api_enviar(conversa_id):
     carga = mensagem_para_json(mensagem, usuario_id)
 
     if not duplicada:
-        # Avisa o app de cada destinatario, em qualquer tela, para confirmar a entrega.
         for p in db.buscar_conversa(conversa_id)["participantes"]:
             if p["usuario_id"] != usuario_id:
                 socketio.emit("mensagem_recebida", {"conversa_id": conversa_id},
                               room=sala_do_usuario(p["usuario_id"]))
-        # RF02: entrega a mesma mensagem a todos os participantes conectados.
-        # A sala do autor entra para atualizar a lista nas outras telas dele.
+        # RF02
         socketio.emit("mensagem_nova", {"conversa_id": conversa_id, "mensagem": carga},
                       to=[conversa_id, sala_do_usuario(usuario_id)])
     return jsonify({"mensagem": carga, "duplicada": duplicada})
 
 
 def salvar_midia(tipo):
-    """
-    RN01: o arquivo NAO entra no banco. Vai para o disco (no lugar do
-    armazenamento de objetos) e o documento guarda apenas URL e metadados.
-    """
+    """RN01"""
     arquivo = request.files.get("arquivo")
     if arquivo is None or not arquivo.filename:
         abort(400, "Nenhum arquivo enviado.")
@@ -343,17 +425,9 @@ def salvar_midia(tipo):
         abort(400, f"Extensao {extensao or '(vazia)'} nao aceita para {tipo}.")
 
     nome_destino = f"{uuid.uuid4().hex}{extensao}"
-    caminho = PASTA_MIDIA / nome_destino
-    arquivo.save(caminho)
-    tamanho = caminho.stat().st_size
-
-    conteudo = {
-        "url": f"/midia/{nome_destino}",
-        "mime": arquivo.mimetype or "application/octet-stream",
-        "bytes": tamanho,
-        "nome_arquivo": nome_original,
-    }
-    # Metadados medidos no navegador e enviados junto do arquivo.
+    conteudo = armazenamento.salvar(
+        nome_destino, arquivo.read(), arquivo.mimetype or "application/octet-stream")
+    conteudo["nome_arquivo"] = nome_original
     if tipo == "audio" and request.form.get("duracao_s"):
         try:
             conteudo["duracao_s"] = round(float(request.form["duracao_s"]), 1)
@@ -371,7 +445,7 @@ def salvar_midia(tipo):
 
 @app.post("/api/mensagem/<mensagem_id>/reacao")
 def api_reagir(mensagem_id):
-    """RF03 - adiciona ou remove a reacao, com contador derivado do array."""
+    """RF03"""
     usuario_id = exige_login()
     oid = para_object_id(mensagem_id)
 
@@ -395,7 +469,7 @@ def api_reagir(mensagem_id):
 
 @app.post("/api/mensagem/<mensagem_id>/apagar")
 def api_apagar(mensagem_id):
-    """RN02 - apagar para todos, somente dentro da janela de 15 minutos."""
+    """RN02"""
     usuario_id = exige_login()
     oid = para_object_id(mensagem_id)
 
@@ -409,7 +483,6 @@ def api_apagar(mensagem_id):
         socketio.emit(
             "mensagem_alterada",
             {"conversa_id": mensagem["conversa_id"], "mensagem_id": mensagem_id},
-            # Salas dos participantes: atualiza a lista de quem esta fora da conversa.
             to=[mensagem["conversa_id"], *salas_dos_participantes(mensagem["conversa_id"])],
         )
     return jsonify({"apagou": apagou, "motivo": motivo}), (200 if apagou else 409)
@@ -417,7 +490,7 @@ def api_apagar(mensagem_id):
 
 @app.post("/api/mensagem/<mensagem_id>/apagar-para-mim")
 def api_apagar_para_mim(mensagem_id):
-    """RN02 - apagar so para quem pediu, a qualquer momento."""
+    """RN02"""
     usuario_id = exige_login()
     oid = para_object_id(mensagem_id)
 
@@ -427,7 +500,6 @@ def api_apagar_para_mim(mensagem_id):
     exige_participante(mensagem["conversa_id"], usuario_id)
 
     db.apagar_para_mim(oid, usuario_id)
-    # Avisa somente as outras janelas do proprio usuario.
     socketio.emit(
         "mensagem_alterada",
         {"conversa_id": mensagem["conversa_id"], "mensagem_id": mensagem_id},
@@ -447,9 +519,7 @@ def api_mensagem(mensagem_id):
     return jsonify({"mensagem": mensagem_para_json(mensagem, usuario_id)})
 
 
-# ---------------------------------------------------------------------------
-# WebSocket (RF02)
-# ---------------------------------------------------------------------------
+# RF02
 
 @socketio.on("connect")
 def ao_conectar():
@@ -469,36 +539,19 @@ def ao_entrar(dados):
 
 
 def emitir_status(conversa_id, carga):
-    """Injetado no worker: avisa o navegador quando o status e gravado."""
     salas = [conversa_id]
     if carga["tipo"] == "lida":
-        # O contador de nao lidas de quem leu mudou.
         salas.append(sala_do_usuario(carga["usuario_id"]))
     socketio.emit("status_atualizado", carga, to=salas)
 
 
-# ---------------------------------------------------------------------------
-# Inicializacao
-# ---------------------------------------------------------------------------
-
-def copiar_exemplos():
-    """Leva os arquivos da carga inicial para a pasta de midia, se faltarem."""
-    import shutil
-    origem = Path(__file__).parent / "exemplos"
-    if not origem.is_dir():
-        return
-    for arquivo in origem.iterdir():
-        destino = PASTA_MIDIA / arquivo.name
-        if not destino.exists():
-            shutil.copy(arquivo, destino)
-
-
 def preparar():
-    copiar_exemplos()
+    armazenamento.copiar_exemplos()
     db.conectar()
     db.aplicar_validador()
     db.criar_indices()
     seed.semear()
+    db.garantir_senhas()
     worker.iniciar(emitir=emitir_status)
 
 

@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% block titulo %}Cadastro — IGARAPÉ{% endblock %}
+{% block corpo %}
+<div class="login-screen">
+  <div class="login-visual">
+    <div class="login-brand"><img src="{{ url_for('static', filename='logo.png') }}" alt="IGARAPÉ"></div>
+    <div class="river-lines"><i></i><i></i><i></i><i></i></div>
+  </div>
+  <main class="login-card">
+    <p class="eyebrow">Nova conta</p>
+    <h1>Cadastro</h1>
+    {% if erro %}<div class="aviso erro">{{ erro }}</div>{% endif %}
+    <form method="post" class="auth-form">
+      <label>Nome <input name="nome" maxlength="60" required value="{{ request.form.get('nome', '') }}"></label>
+      <label>Telefone com DDD <input name="telefone" inputmode="tel" required value="{{ request.form.get('telefone', '') }}"></label>
+      <label>Senha <input name="senha" type="password" minlength="4" required></label>
+      <button type="submit">Criar conta</button>
+    </form>
+    <p class="login-intro">Já tem conta? <a href="{{ url_for('login') }}"><b>Entrar</b></a>.</p>
+  </main>
+</div>
+{% endblock %}
