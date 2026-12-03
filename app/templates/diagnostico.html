@@ -1,38 +1,91 @@
 {% extends "base.html" %}
 {% block titulo %}Diagnóstico — IGARAPÉ{% endblock %}
 {% block conteudo %}
+{% set perguntas = {
+  'Q1': ('💬', 'Quais são as últimas mensagens da conversa?'),
+  'Q2': ('📋', 'Quais são as minhas conversas?'),
+  'Q3': ('🖼️', 'Quais mídias foram enviadas aqui?'),
+  'Q4': ('🔁', 'Essa mensagem já chegou antes?'),
+  'Q5': ('⏱️', 'Ainda dá para apagar para todos?')} %}
+{% set icones = {'texto': '✏️', 'imagem': '🖼️', 'audio': '🎧', 'documento': '📄', 'localizacao': '📍'} %}
 <section class="detail-panel">
   <header class="detail-header">
-    <div><h2>Diagnóstico de consultas</h2><p>Q1 a Q5 com explain("executionStats")</p></div>
+    <div><h2>Por dentro do banco</h2><p>Consultas, formatos e réplicas, ao vivo no MongoDB</p></div>
+    <a class="acao" href="{{ url_for('diagnostico') }}">↻ Rodar de novo</a>
   </header>
   <div class="detail-content diagnostic-content">
-    <p class="sub">Cada consulta deve aparecer como <strong>IXSCAN</strong>, nunca COLLSCAN, com o número de
-      documentos examinados próximo do devolvido.</p>
     {% if erro %}<div class="aviso erro">Não foi possível executar o explain: {{ erro }}</div>{% endif %}
-    <div class="table-wrap">
-      <table>
-        <thead><tr><th>Consulta</th><th>O que responde</th><th>Estágio</th><th>Índice usado</th><th>Devolvidos</th><th>Examinados</th><th>ms</th></tr></thead>
-        <tbody>
-          {% for l in linhas %}
-          <tr class="{{ 'ok' if l.estagio == 'IXSCAN' else 'ruim' }}">
-            <td><b class="query-id">{{ l.consulta }}</b></td>
-            <td>{{ l.descricao }}</td>
-            <td><span class="scan-badge">{{ l.estagio }}</span></td>
-            <td><code>{{ l.indice_usado }}</code></td>
-            <td>{{ l.devolvidos }}</td>
-            <td>{{ l.examinados }}</td>
-            <td>{{ l.ms }}</td>
-          </tr>
-          {% endfor %}
-        </tbody>
-      </table>
-    </div>
-    <div class="indexes">
-      <div class="section-heading"><span>Índices existentes</span></div>
-      {% for colecao, lista in indices.items() %}
-      <div class="index-row"><b>{{ colecao }}</b><span>{% for n in lista %}<code>{{ n }}</code>{% endfor %}</span></div>
+
+    <h3 class="diag-title">1. Índice é o sumário do livro</h3>
+    <p class="sub">Para responder a cada pergunta, quantos documentos o banco precisa abrir?</p>
+    <div class="race-grid">
+      {% for l in linhas %}
+      {% set topo = [l.sem_indice, 1]|max %}
+      <article class="race-card">
+        <header><span class="race-icon">{{ perguntas[l.consulta][0] }}</span>
+          <div><small>{{ l.consulta }}</small><b>{{ perguntas[l.consulta][1] }}</b></div></header>
+        <div class="race-lane"><span>Com índice</span>
+          <div class="bar"><i class="fast" style="width: {{ [100 * l.examinados / topo, 2]|max }}%"></i></div>
+          <em>{{ l.examinados }}</em></div>
+        <div class="race-lane"><span>Sem índice</span>
+          <div class="bar"><i class="slow" style="width: {{ 100 * l.sem_indice / topo }}%"></i></div>
+          <em>{{ l.sem_indice }}</em></div>
+        <footer>
+          <span class="scan-badge {{ '' if l.estagio == 'IXSCAN' else 'bad' }}">{{ '✅' if l.estagio == 'IXSCAN' else '⚠️' }} {{ l.estagio }}</span>
+          <code>{{ l.indice_usado }}</code>
+        </footer>
+      </article>
       {% endfor %}
     </div>
+
+    <h3 class="diag-title">2. Uma coleção, vários formatos</h3>
+    <p class="sub">Todos estes documentos estão em <code>mensagens</code>. Só o campo <code>conteudo</code> muda (RF01).</p>
+    <div class="shape-grid">
+      {% for f in formatos %}
+      <article class="shape-card">
+        <span class="race-icon">{{ icones.get(f._id, '❔') }}</span>
+        <b>{{ f.total }}</b><span>{{ f._id }}</span>
+        <code>{% for campo in f.exemplo %}{{ campo }}{{ ', ' if not loop.last }}{% endfor %}</code>
+      </article>
+      {% endfor %}
+    </div>
+    <p class="sub">📦 Arquivos guardados em: <b>{{ 'nuvem, bucket ' ~ nuvem if nuvem else 'pasta local (sem nuvem configurada)' }}</b>.
+      O banco guarda só o endereço e os metadados (RN01).</p>
+
+    <h3 class="diag-title">3. Quem guarda as cópias?</h3>
+    <p class="sub">O primário 👑 grava e confirma na hora (<code>w: 1</code>); os secundários copiam depois.</p>
+    <div id="replicas" class="replica-row" data-inicial='{{ replicas|tojson }}'></div>
+    <p id="replica-recado" class="sub" role="status"></p>
+    <button type="button" id="derrubar" class="acao escondido">💥 Derrubar o primário</button>
+
+    <details class="tecnico">
+      <summary>Detalhes técnicos (explain)</summary>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Consulta</th><th>O que responde</th><th>Estágio</th><th>Índice usado</th><th>Devolvidos</th><th>Examinados</th><th>ms</th></tr></thead>
+          <tbody>
+            {% for l in linhas %}
+            <tr class="{{ 'ok' if l.estagio == 'IXSCAN' else 'ruim' }}">
+              <td><b class="query-id">{{ l.consulta }}</b></td>
+              <td>{{ l.descricao }}</td>
+              <td><span class="scan-badge">{{ l.estagio }}</span></td>
+              <td><code>{{ l.indice_usado }}</code></td>
+              <td>{{ l.devolvidos }}</td>
+              <td>{{ l.examinados }}</td>
+              <td>{{ l.ms }}</td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      <div class="indexes">
+        <div class="section-heading"><span>Índices existentes</span></div>
+        {% for colecao, lista in indices.items() %}
+        <div class="index-row"><b>{{ colecao }}</b><span>{% for n in lista %}<code>{{ n }}</code>{% endfor %}</span></div>
+        {% endfor %}
+      </div>
+    </details>
   </div>
 </section>
 {% endblock %}
+{% block scripts %}<script src="{{ url_for('static', filename='diagnostico.js') }}"></script>{% endblock %}

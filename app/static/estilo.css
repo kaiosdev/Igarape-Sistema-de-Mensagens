@@ -1,5 +1,4 @@
 @import url("https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@500;600;700&display=swap");
-/* Visual gerado no Figma Make e adaptado para os templates Flask. */
 *, *::before, *::after { box-sizing: border-box; scrollbar-width: thin; }
 body, h1, h2, h3, p, ol, ul, form { margin: 0; padding: 0; }
 ol, ul { list-style: none; }
@@ -293,7 +292,6 @@ code { color: var(--brand); font: 500 11px monospace; }
   *, *::before, *::after { scroll-behavior: auto !important; transition: none !important; }
 }
 
-/* ---------- complementos para os templates ---------- */
 .main-view { overflow: hidden; }
 .conversation-list { overflow-y: auto; min-height: 0; }
 .icon-button { font-size: 17px; }
@@ -346,7 +344,45 @@ tr.ruim .scan-badge { background: #f8dfdc; color: #9a4039; }
   .profile-button { display: block; }
 }
 
-/* logo e mapa */
 .rail-logo img { width: 52px; height: 52px; border-radius: 13px; box-shadow: 0 0 0 1px rgba(255,255,255,.25); }
 .login-brand img { width: min(280px, 100%); background: #fff; padding: 14px 18px; border-radius: 18px; }
 #mapa { flex-basis: 100%; height: 190px; border: 1px solid var(--line); border-radius: 12px; z-index: 0; }
+
+.auth-form { display: flex; flex-direction: column; gap: 10px; margin: 14px 0; }
+.auth-form label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; }
+.auth-form input { padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); }
+.auth-form button { padding: 11px; border-radius: 10px; background: var(--brand); color: #fff; font-weight: 700; }
+.login-card { overflow-y: auto; }
+.member-row { display: flex; align-items: center; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--line); }
+.member-row > span:nth-child(2) { display: flex; flex-direction: column; flex: 1; }
+.member-row small { color: var(--muted); }
+.member-row form { display: flex; gap: 8px; }
+
+.diag-title { margin: 26px 0 4px; }
+.race-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 14px; margin-top: 12px; }
+.race-card, .shape-card { padding: 16px; border: 1px solid var(--line); border-radius: 16px; background: var(--panel); }
+.race-card header { display: flex; gap: 10px; margin-bottom: 12px; }
+.race-card header div { display: flex; flex-direction: column; }
+.race-card header small { color: var(--muted); font-weight: 700; }
+.race-icon { font-size: 28px; }
+.race-lane { display: grid; grid-template-columns: 76px 1fr 40px; align-items: center; gap: 8px; margin: 6px 0; font-size: 12px; }
+.race-lane em { font: 700 15px "Manrope"; font-style: normal; text-align: right; }
+.bar { height: 12px; border-radius: 99px; background: var(--panel-soft); overflow: hidden; }
+.bar i { display: block; height: 100%; border-radius: 99px; animation: corre 1s ease-out; }
+.bar i.fast { background: var(--brand); }
+.bar i.slow { background: #d9795f; animation-duration: 2.4s; }
+@keyframes corre { from { width: 0; } }
+.race-card footer { display: flex; justify-content: space-between; gap: 6px; margin-top: 10px; font-size: 11px; }
+.scan-badge.bad { background: #f8dfdc; color: #9a4039; }
+.shape-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 12px; margin: 12px 0; }
+.shape-card { display: flex; flex-direction: column; align-items: center; text-align: center; }
+.shape-card b { font: 700 26px "Manrope"; color: var(--brand); }
+.shape-card code { font-size: 10px; color: var(--muted); }
+.replica-row { display: flex; flex-wrap: wrap; gap: 14px; margin: 12px 0; }
+.replica { display: flex; flex-direction: column; align-items: center; width: 170px; padding: 16px; border: 2px solid var(--line); border-radius: 18px; background: var(--panel); }
+.replica span { font-size: 32px; }
+.replica small { color: var(--muted); text-align: center; }
+.replica.primario { border-color: var(--brand); background: var(--brand-soft); }
+.replica.morto { opacity: .55; border-style: dashed; }
+.tecnico { margin-top: 28px; }
+.tecnico summary { cursor: pointer; font-weight: 700; margin-bottom: 12px; }
