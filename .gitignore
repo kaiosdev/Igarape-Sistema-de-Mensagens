@@ -1,0 +1,7 @@
+__pycache__/
+*.pyc
+.venv/
+dados-midia/
+backup-interface-antiga/
+Mensagens IGARAP*/
+.env
