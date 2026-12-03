@@ -31,6 +31,9 @@
     </form>
 
     <form id="forma-local" class="linha-form escondido">
+      <p class="sub">Use sua posição ou toque no mapa para escolher o ponto.</p>
+      <button type="button" id="usar-posicao">📍 Usar minha localização</button>
+      <div id="mapa"></div>
       <label>Latitude <input id="lat" value="-3.1386" required></label>
       <label>Longitude <input id="lon" value="-58.4449" required></label>
       <label>Rótulo <input id="rotulo" value="ICET/UFAM"></label>
@@ -64,5 +67,7 @@
 {% endblock %}
 
 {% block scripts %}
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script src="{{ url_for('static', filename='chat.js') }}"></script>
 {% endblock %}

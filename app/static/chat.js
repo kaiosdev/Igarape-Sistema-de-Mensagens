@@ -12,6 +12,15 @@
 
   const PARTICIPANTES = JSON.parse(painel.dataset.participantes || "[]");
 
+  // crypto.randomUUID so existe em HTTPS ou localhost; pelo IP da rede local
+  // (celular) geramos o identificador com getRandomValues.
+  function novoId() {
+    if (crypto.randomUUID) return crypto.randomUUID();
+    return Array.from(crypto.getRandomValues(new Uint8Array(16)), function (b) {
+      return b.toString(16).padStart(2, "0");
+    }).join("");
+  }
+
   function nomeDe(id) {
     return NOMES[id] || id;
   }
@@ -241,7 +250,7 @@
     const corpo = new FormData();
     corpo.append("tipo", "texto");
     corpo.append("texto", texto);
-    corpo.append("client_msg_id", crypto.randomUUID());
+    corpo.append("client_msg_id", novoId());
     campo.value = "";
     await enviar(corpo);
   });
@@ -256,7 +265,7 @@
     const corpo = new FormData();
     corpo.append("tipo", tipo);
     corpo.append("arquivo", arquivo);
-    corpo.append("client_msg_id", crypto.randomUUID());
+    corpo.append("client_msg_id", novoId());
 
     // Metadados medidos aqui e gravados no documento (RN01).
     try {
@@ -272,7 +281,11 @@
     }
 
     const dados = await enviar(corpo);
-    if (dados) entrada.value = "";
+    if (dados) {
+      entrada.value = "";
+      e.target.classList.add("escondido");
+      noFim();
+    }
   });
 
   document.getElementById("forma-local").addEventListener("submit", async function (e) {
@@ -282,14 +295,18 @@
     corpo.append("lat", document.getElementById("lat").value);
     corpo.append("lon", document.getElementById("lon").value);
     corpo.append("rotulo", document.getElementById("rotulo").value);
-    corpo.append("client_msg_id", crypto.randomUUID());
-    await enviar(corpo);
+    corpo.append("client_msg_id", novoId());
+    // Fecha o painel so se o envio deu certo.
+    if (await enviar(corpo)) {
+      e.target.classList.add("escondido");
+      noFim();
+    }
   });
 
   document.getElementById("forma-reenvio").addEventListener("submit", async function (e) {
     e.preventDefault();
     const texto = document.getElementById("texto-reenvio").value.trim();
-    const mesmoId = crypto.randomUUID();
+    const mesmoId = novoId();
 
     function montar() {
       const c = new FormData();
@@ -387,6 +404,7 @@
     menuAnexo.classList.add("escondido");
     formaLocal.classList.toggle("escondido", tipo !== "localizacao");
     formaArquivo.classList.toggle("escondido", tipo === "localizacao");
+    if (tipo === "localizacao") mostrarMapa();
     if (tipo !== "localizacao") {
       document.getElementById("tipo-arquivo").value = tipo;
       document.getElementById("rotulo-arquivo").textContent = ACEITOS[tipo][1];
@@ -394,6 +412,53 @@
       entrada.value = "";
       entrada.accept = ACEITOS[tipo][0];
     }
+  });
+
+  // ---------- escolha da localizacao ----------
+
+  const campoLat = document.getElementById("lat");
+  const campoLon = document.getElementById("lon");
+  let mapa = null;
+  let pino = null;
+
+  function marcar(lat, lon) {
+    campoLat.value = lat.toFixed(6);
+    campoLon.value = lon.toFixed(6);
+    if (mapa) pino.setLatLng([lat, lon]);
+  }
+
+  // Sem internet o Leaflet nao carrega, e os campos continuam funcionando.
+  function mostrarMapa() {
+    if (typeof L === "undefined") return;
+    if (!mapa) {
+      const inicio = [Number(campoLat.value), Number(campoLon.value)];
+      mapa = L.map("mapa").setView(inicio, 14);
+      L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+        maxZoom: 19, attribution: "&copy; OpenStreetMap",
+      }).addTo(mapa);
+      pino = L.circleMarker(inicio, { radius: 9, color: "#086b62", fillOpacity: 0.7 }).addTo(mapa);
+      mapa.on("click", function (e) {
+        const ponto = e.latlng.wrap();
+        marcar(ponto.lat, ponto.lng);
+        document.getElementById("rotulo").value = "Local escolhido no mapa";
+      });
+    }
+    mapa.invalidateSize();
+  }
+
+  document.getElementById("usar-posicao").addEventListener("click", function () {
+    // O navegador so libera o GPS em HTTPS ou localhost.
+    if (!window.isSecureContext || !navigator.geolocation) {
+      mostrarAviso("Neste endereço o navegador bloqueia o GPS. Toque no mapa para escolher o local.", true);
+      return;
+    }
+    navigator.geolocation.getCurrentPosition(function (posicao) {
+      marcar(posicao.coords.latitude, posicao.coords.longitude);
+      document.getElementById("rotulo").value = "Minha localização";
+      if (mapa) mapa.setView([posicao.coords.latitude, posicao.coords.longitude], 16);
+    }, function () {
+      mostrarAviso("Não foi possível obter sua posição. Toque no mapa para escolher o local.", true);
+    }, { timeout: 10000 });
   });
 
   document.getElementById("abrir-reenvio").addEventListener("click", function () {
