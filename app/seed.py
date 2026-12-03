@@ -12,9 +12,10 @@ from . import db
 
 
 USUARIOS = [
-    {"_id": "usr-0001", "nome": "Ana Castro", "telefone": "+5592990000001"},
-    {"_id": "usr-0002", "nome": "Bruno Lima", "telefone": "+5592990000002"},
-    {"_id": "usr-0003", "nome": "Caio Souza", "telefone": "+5592990000003"},
+    {"_id": "usr-0001", "nome": "Edson Silva (Adm)", "telefone": "+5592990000001"},
+    {"_id": "usr-0002", "nome": "Gustavo Souza", "telefone": "+5592990000002"},
+    {"_id": "usr-0003", "nome": "Marcelo Barros", "telefone": "+5592990000003"},
+    {"_id": "usr-0004", "nome": "Kaio Sobral", "telefone": "+5592990000004"},
 ]
 
 TIPOS_CICLO = ["texto", "imagem", "audio", "texto", "localizacao"]
@@ -63,7 +64,7 @@ def semear(forcar=False):
     bd.conversas.insert_one({
         "_id": "cnv-8f3a21",
         "tipo": "grupo",
-        "nome": "Turma ES 2026",
+        "nome": "Turma SI 2026",
         "criada_em": agora - timedelta(days=60),
         "participantes": [
             {"usuario_id": "usr-0001", "papel": "admin",
@@ -72,6 +73,8 @@ def semear(forcar=False):
              "nao_lidas": 3, "ultima_leitura": agora - timedelta(minutes=30)},
             {"usuario_id": "usr-0003", "papel": "membro",
              "nao_lidas": 1, "ultima_leitura": agora - timedelta(minutes=10)},
+            {"usuario_id": "usr-0004", "papel": "membro",
+             "nao_lidas": 0, "ultima_leitura": agora},
         ],
         "ultima_mensagem": {
             "de": "usr-0001", "tipo": "texto",
