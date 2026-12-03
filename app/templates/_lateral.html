@@ -1,0 +1,22 @@
+{% from "_macros.html" import avatar, titulo_conversa %}
+<aside class="sidebar {{ 'mobile-visible' if request.endpoint == 'conversas' }}">
+  <div class="sidebar-top">
+    <div><p class="eyebrow">{{ usuario.nome }}</p>
+      <h2>Conversas {% if total_nao_lidas %}<span title="Não lidas">{{ total_nao_lidas }}</span>{% endif %}</h2></div>
+    <a class="acao" href="{{ url_for('novo_grupo') }}">＋ Novo grupo</a>
+  </div>
+  <div class="conversation-list">
+    {% for c in conversas %}
+    {% set nome = titulo_conversa(c, usuario, nomes)|string %}
+    <a class="conversation {{ 'active' if conversa is defined and conversa._id == c._id }}" href="{{ url_for('conversa', conversa_id=c._id) }}">
+      {{ avatar(nome) }}
+      <span class="conversation-copy">
+        <span><b>{{ nome }}</b><time>{{ c.tipo }}</time></span>
+        <span><small>{{ c.ultima_mensagem.previa if c.ultima_mensagem else 'Sem mensagens' }}</small>{% if c.nao_lidas %}<em>{{ c.nao_lidas }}</em>{% endif %}</span>
+      </span>
+    </a>
+    {% else %}
+    <p class="vazio">Nenhuma conversa.</p>
+    {% endfor %}
+  </div>
+</aside>

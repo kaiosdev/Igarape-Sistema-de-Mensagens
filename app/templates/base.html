@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="pt-br">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block titulo %}IGARAPÉ{% endblock %}</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>💬</text></svg>">
+  <link rel="stylesheet" href="{{ url_for('static', filename='estilo.css') }}">
+  <script>if (localStorage.getItem("tema") === "escuro") document.documentElement.classList.add("dark");</script>
+</head>
+<body>
+  {% block corpo %}
+  <div class="app-shell">
+    <nav class="app-rail">
+      <div class="rail-logo"><span class="logo-mark small"><i></i><i></i><i></i></span><b>IG</b></div>
+      <div class="rail-nav">
+        <a class="{{ 'active' if request.endpoint != 'diagnostico' }}" href="{{ url_for('conversas') }}"><span>💬</span>Conversas</a>
+        <a class="{{ 'active' if request.endpoint == 'diagnostico' }}" href="{{ url_for('diagnostico') }}"><span>✓</span>Diagnóstico</a>
+      </div>
+      <div class="rail-bottom">
+        <button class="icon-button" type="button" aria-label="Alternar tema"
+                onclick="localStorage.setItem('tema', document.documentElement.classList.toggle('dark') ? 'escuro' : 'claro')">◐</button>
+        <a class="profile-button" href="{{ url_for('sair') }}" title="Sair / trocar usuário">{{ usuario.nome.split()[0] }}<br>Sair</a>
+      </div>
+    </nav>
+    <div class="workspace">
+      {% block lateral %}{% endblock %}
+      <main class="main-view {% block visivel %}mobile-visible{% endblock %}">
+        {% block conteudo %}{% endblock %}
+      </main>
+    </div>
+  </div>
+  {% endblock %}
+  {% block scripts %}{% endblock %}
+</body>
+</html>

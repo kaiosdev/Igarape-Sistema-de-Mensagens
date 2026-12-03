@@ -1,0 +1,10 @@
+{% macro avatar(nome, tamanho='normal') -%}
+{%- set partes = (nome or '?').split() -%}
+<span class="avatar avatar-{{ ['mint','sand','blue'][(nome or '')|length % 3] }} avatar-{{ tamanho }}">{{ (partes[0][0] ~ (partes[-1][0] if partes|length > 1 else ''))|upper }}</span>
+{%- endmacro %}
+
+{% macro titulo_conversa(c, usuario, nomes) -%}
+{%- if c.tipo == 'grupo' -%}{{ c.nome }}
+{%- else -%}{%- for p in c.participantes if p.usuario_id != usuario._id -%}{{ nomes.get(p.usuario_id, p.usuario_id) }}{%- endfor -%}
+{%- endif -%}
+{%- endmacro %}

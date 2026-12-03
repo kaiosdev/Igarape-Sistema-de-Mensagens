@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+{% block titulo %}Novo grupo — IGARAPÉ{% endblock %}
+{% block lateral %}{% include "_lateral.html" %}{% endblock %}
+{% block conteudo %}
+<section class="detail-panel">
+  <header class="detail-header">
+    <a class="icon-button" href="{{ url_for('conversas') }}" aria-label="Voltar">‹</a>
+    <div><h2>Novo grupo</h2><p>Os participantes ficam aninhados no documento da conversa (RF02)</p></div>
+  </header>
+  <div class="detail-content">
+    {% if erro %}<div class="aviso erro">{{ erro }}</div>{% endif %}
+    <form method="post" class="linha-form">
+      <label>Nome do grupo <input name="nome" maxlength="60" required value="{{ request.form.get('nome', '') }}"></label>
+      <p class="sub">Participantes (você entra como administrador):</p>
+      {% for u in outros %}
+      <p style="flex-basis:100%">
+        <label style="flex-direction:row; gap:8px">
+          <input type="checkbox" name="membros" value="{{ u._id }}"
+                 {{ 'checked' if u._id in request.form.getlist('membros') }}> {{ u.nome }}
+        </label>
+      </p>
+      {% endfor %}
+      <button type="submit">Criar grupo</button>
+    </form>
+  </div>
+</section>
+{% endblock %}

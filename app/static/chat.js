@@ -1,0 +1,413 @@
+/* IGARAPE - interface do chat.
+   Fala com a API em /api/... e recebe eventos em tempo real por WebSocket.
+   Se o cliente Socket.IO nao carregar, cai para atualizacao periodica. */
+
+(function () {
+  "use strict";
+
+  const painel = document.querySelector(".chat");
+  const CONVERSA = painel.dataset.conversa;
+  const EU = painel.dataset.usuario;
+  const NOMES = JSON.parse(painel.dataset.nomes || "{}");
+
+  function nomeDe(id) {
+    return NOMES[id] || id;
+  }
+
+  const lista = document.getElementById("mensagens");
+  const aviso = document.getElementById("aviso");
+  const botaoMais = document.getElementById("carregar-mais");
+
+  const EMOJIS = ["\u{1F44D}", "❤️", "\u{1F602}", "\u{1F62E}", "\u{1F622}"];
+
+  let maisAntiga = null;   // ts da mensagem mais antiga ja carregada
+  let temMais = true;
+  const porId = new Map();
+
+  function mostrarAviso(texto, erro) {
+    aviso.textContent = texto;
+    aviso.className = "aviso" + (erro ? " erro" : "");
+    clearTimeout(mostrarAviso.timer);
+    mostrarAviso.timer = setTimeout(function () {
+      aviso.className = "aviso escondido";
+    }, 6000);
+  }
+
+  function hora(iso) {
+    const d = new Date(iso);
+    return d.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
+  }
+
+  function marcaDeStatus(m) {
+    if (!m.minha) return "";
+    const lida = (m.status.lida_por || []).length > 0;
+    const entregue = (m.status.entregue_a || []).length > 0;
+    if (lida) return '<span class="status status-read" title="Lida">✓✓</span>';
+    if (entregue) return '<span class="status" title="Entregue">✓✓</span>';
+    return '<span class="status" title="Enviada">✓</span>';
+  }
+
+  function corpoDaMensagem(m) {
+    if (m.apagada) {
+      return '<em class="deleted-message">⊘ Esta mensagem foi apagada.</em>';
+    }
+    const c = m.conteudo || {};
+    switch (m.tipo) {
+      case "texto":
+        return escapar(c.texto || "");
+      case "imagem":
+        return '<a href="' + escapar(c.url) + '" target="_blank">' +
+               '<img class="miniatura" src="' + escapar(c.url) + '" alt=""></a>' +
+               '<small>' + escapar(c.nome_arquivo || "") + " · " + bytes(c.bytes) +
+               (c.largura ? " · " + c.largura + "x" + c.altura : "") + "</small>";
+      case "audio":
+        return '<audio controls src="' + escapar(c.url) + '"></audio>' +
+               "<small>" + (c.duracao_s ? c.duracao_s + "s · " : "") + bytes(c.bytes) + "</small>";
+      case "documento":
+        return '<div class="document-card"><span class="file-icon">\u{1F4C4}</span><span><b><a href="' +
+               escapar(c.url) + '" target="_blank">' + escapar(c.nome_arquivo || "documento") +
+               "</a></b><small>" + bytes(c.bytes) + "</small></span></div>";
+      case "localizacao":
+        return '<div class="location-card"><span class="location-pin">\u{1F4CD}</span><span><b>' +
+               escapar(c.rotulo || "Localização") + "</b><small>" + c.lat + ", " + c.lon + "</small>" +
+               '<a target="_blank" href="https://www.openstreetmap.org/?mlat=' + c.lat + "&mlon=" + c.lon +
+               "#map=16/" + c.lat + "/" + c.lon + '">Abrir no mapa</a></span></div>';
+      default:
+        return escapar(m.tipo);
+    }
+  }
+
+  function bytes(n) {
+    if (!n) return "";
+    if (n < 1024) return n + " B";
+    if (n < 1024 * 1024) return (n / 1024).toFixed(1) + " KB";
+    return (n / 1048576).toFixed(1) + " MB";
+  }
+
+  function escapar(texto) {
+    const div = document.createElement("div");
+    div.textContent = texto == null ? "" : String(texto);
+    return div.innerHTML;
+  }
+
+  function desenhar(m) {
+    let li = porId.get(m.id);
+    if (!li) {
+      li = document.createElement("li");
+      li.dataset.id = m.id;
+      porId.set(m.id, li);
+    }
+    li.className = "mensagem message-row " + (m.minha ? "minha own" : "dele other");
+
+    const reacoes = (m.reacoes || [])
+      .map(function (r) {
+        return '<button class="reacao reaction' + (r.eu ? " selected" : "") +
+               '" data-emoji="' + escapar(r.emoji) + '">' +
+               escapar(r.emoji) + " <b>" + r.total + "</b></button>";
+      })
+      .join("");
+
+    const menu = m.apagada ? "" :
+      '<button class="reaction-add" aria-label="Adicionar reação">＋</button>' +
+      '<div class="reaction-menu">' +
+        EMOJIS.map(function (e) {
+          return '<button class="add-reacao" data-emoji="' + e + '">' + e + "</button>";
+        }).join("") +
+      "</div>";
+
+    const botaoApagar = m.pode_apagar
+      ? '<button class="apagar delete-action" title="Apagar para todos (RN02)">Apagar para todos</button>'
+      : "";
+
+    li.innerHTML =
+      "<div>" +
+        '<div class="bubble">' +
+          (m.minha ? "" : '<b class="author">' + escapar(nomeDe(m.de)) + "</b>") +
+          "<div>" + corpoDaMensagem(m) + "</div>" +
+          '<span class="message-meta">' + hora(m.ts) + " " + marcaDeStatus(m) + "</span>" +
+        "</div>" +
+        '<div class="message-actions">' +
+          '<div class="reaction-wrap">' + reacoes + menu + "</div>" +
+          botaoApagar +
+        "</div>" +
+      "</div>";
+    return li;
+  }
+
+  function inserir(m, noFim) {
+    const li = desenhar(m);
+    if (!li.isConnected) {
+      if (noFim) lista.appendChild(li);
+      else lista.insertBefore(li, lista.firstChild);
+    }
+  }
+
+  function noFim() {
+    lista.scrollTop = lista.scrollHeight;
+  }
+
+  async function carregar(antesDe) {
+    const url = "/api/conversa/" + encodeURIComponent(CONVERSA) + "/mensagens" +
+                (antesDe ? "?antes_de=" + encodeURIComponent(antesDe) : "");
+    const resposta = await fetch(url);
+    if (!resposta.ok) {
+      mostrarAviso("Falha ao carregar mensagens (HTTP " + resposta.status + ").", true);
+      return;
+    }
+    const dados = await resposta.json();
+    temMais = dados.tem_mais;
+
+    if (antesDe) {
+      // Pagina anterior: insere no topo, de baixo para cima.
+      for (let i = dados.mensagens.length - 1; i >= 0; i--) inserir(dados.mensagens[i], false);
+    } else {
+      dados.mensagens.forEach(function (m) { inserir(m, true); });
+      noFim();
+    }
+    if (dados.mensagens.length) {
+      maisAntiga = dados.mensagens[0].ts;
+    }
+    botaoMais.style.display = temMais ? "" : "none";
+  }
+
+  async function recarregarMensagem(id) {
+    const resposta = await fetch("/api/mensagem/" + encodeURIComponent(id));
+    if (!resposta.ok) return;
+    const dados = await resposta.json();
+    desenhar(dados.mensagem);
+  }
+
+  async function enviar(corpo) {
+    const resposta = await fetch("/api/conversa/" + encodeURIComponent(CONVERSA) + "/mensagens", {
+      method: "POST",
+      body: corpo,
+    });
+    if (!resposta.ok) {
+      const texto = await resposta.text();
+      mostrarAviso("Não foi possível enviar: " + texto, true);
+      return null;
+    }
+    const dados = await resposta.json();
+    inserir(dados.mensagem, true);
+    noFim();
+    return dados;
+  }
+
+  // ---------- formularios ----------
+
+  document.getElementById("forma-texto").addEventListener("submit", async function (e) {
+    e.preventDefault();
+    const campo = document.getElementById("texto");
+    const texto = campo.value.trim();
+    if (!texto) return;
+    const corpo = new FormData();
+    corpo.append("tipo", "texto");
+    corpo.append("texto", texto);
+    corpo.append("client_msg_id", crypto.randomUUID());
+    campo.value = "";
+    await enviar(corpo);
+  });
+
+  document.getElementById("forma-arquivo").addEventListener("submit", async function (e) {
+    e.preventDefault();
+    const tipo = document.getElementById("tipo-arquivo").value;
+    const entrada = document.getElementById("arquivo");
+    const arquivo = entrada.files[0];
+    if (!arquivo) return;
+
+    const corpo = new FormData();
+    corpo.append("tipo", tipo);
+    corpo.append("arquivo", arquivo);
+    corpo.append("client_msg_id", crypto.randomUUID());
+
+    // Metadados medidos aqui e gravados no documento (RN01).
+    try {
+      if (tipo === "imagem") {
+        const dim = await dimensoesDaImagem(arquivo);
+        corpo.append("largura", dim.largura);
+        corpo.append("altura", dim.altura);
+      } else if (tipo === "audio") {
+        corpo.append("duracao_s", await duracaoDoAudio(arquivo));
+      }
+    } catch (erro) {
+      /* metadados sao opcionais; segue sem eles */
+    }
+
+    const dados = await enviar(corpo);
+    if (dados) entrada.value = "";
+  });
+
+  document.getElementById("forma-local").addEventListener("submit", async function (e) {
+    e.preventDefault();
+    const corpo = new FormData();
+    corpo.append("tipo", "localizacao");
+    corpo.append("lat", document.getElementById("lat").value);
+    corpo.append("lon", document.getElementById("lon").value);
+    corpo.append("rotulo", document.getElementById("rotulo").value);
+    corpo.append("client_msg_id", crypto.randomUUID());
+    await enviar(corpo);
+  });
+
+  document.getElementById("forma-reenvio").addEventListener("submit", async function (e) {
+    e.preventDefault();
+    const texto = document.getElementById("texto-reenvio").value.trim();
+    const mesmoId = crypto.randomUUID();
+
+    function montar() {
+      const c = new FormData();
+      c.append("tipo", "texto");
+      c.append("texto", texto);
+      c.append("client_msg_id", mesmoId);   // mesmo identificador nas duas vezes
+      return c;
+    }
+    const primeira = await enviar(montar());
+    const segunda = await enviar(montar());
+    if (segunda && segunda.duplicada) {
+      mostrarAviso("Segunda tentativa recusada pelo índice único: nada foi duplicado (RNF07/Q4).");
+    } else if (primeira && segunda) {
+      mostrarAviso("Atenção: a segunda gravação NÃO foi recusada. Confira o índice ux_msg_client.", true);
+    }
+  });
+
+  botaoMais.addEventListener("click", function () {
+    if (maisAntiga) carregar(maisAntiga);
+  });
+
+  // ---------- reacoes e exclusao ----------
+
+  lista.addEventListener("click", async function (e) {
+    const alvo = e.target.closest("button");
+    if (!alvo) return;
+    const li = e.target.closest("li.mensagem");
+    if (!li) return;
+    const id = li.dataset.id;
+
+    if (alvo.classList.contains("reaction-add")) {
+      alvo.nextElementSibling.classList.toggle("aberto");
+      return;
+    }
+
+    if (alvo.classList.contains("add-reacao") || alvo.classList.contains("reacao")) {
+      const corpo = new FormData();
+      corpo.append("emoji", alvo.dataset.emoji);
+      const resposta = await fetch("/api/mensagem/" + encodeURIComponent(id) + "/reacao", {
+        method: "POST", body: corpo,
+      });
+      if (resposta.ok) {
+        const dados = await resposta.json();
+        desenhar(dados.mensagem);
+      }
+      return;
+    }
+
+    if (alvo.classList.contains("apagar")) {
+      const resposta = await fetch("/api/mensagem/" + encodeURIComponent(id) + "/apagar", {
+        method: "POST",
+      });
+      const dados = await resposta.json();
+      if (dados.apagou) {
+        await recarregarMensagem(id);
+        mostrarAviso("Mensagem apagada para todos.");
+      } else {
+        mostrarAviso(dados.motivo, true);
+      }
+    }
+  });
+
+  // ---------- menu de anexos e teste de reenvio ----------
+
+  const menuAnexo = document.getElementById("menu-anexo");
+  const formaArquivo = document.getElementById("forma-arquivo");
+  const formaLocal = document.getElementById("forma-local");
+  const ACEITOS = {
+    imagem: [".png,.jpg,.jpeg,.gif,.webp,.svg", "Imagem"],
+    audio: [".ogg,.mp3,.m4a,.wav,.webm", "Áudio"],
+    documento: [".pdf,.txt,.csv,.zip,.docx,.xlsx,.pptx", "Documento"],
+  };
+
+  document.getElementById("abrir-anexo").addEventListener("click", function () {
+    menuAnexo.classList.toggle("escondido");
+  });
+
+  menuAnexo.addEventListener("click", function (e) {
+    const botao = e.target.closest("button");
+    if (!botao) return;
+    const tipo = botao.dataset.anexo;
+    menuAnexo.classList.add("escondido");
+    formaLocal.classList.toggle("escondido", tipo !== "localizacao");
+    formaArquivo.classList.toggle("escondido", tipo === "localizacao");
+    if (tipo !== "localizacao") {
+      document.getElementById("tipo-arquivo").value = tipo;
+      document.getElementById("rotulo-arquivo").textContent = ACEITOS[tipo][1];
+      const entrada = document.getElementById("arquivo");
+      entrada.value = "";
+      entrada.accept = ACEITOS[tipo][0];
+    }
+  });
+
+  document.getElementById("abrir-reenvio").addEventListener("click", function () {
+    document.getElementById("forma-reenvio").classList.toggle("escondido");
+  });
+
+  // ---------- tempo real ----------
+
+  function ligarTempoReal() {
+    if (typeof io === "undefined") {
+      mostrarAviso("Tempo real indisponível (Socket.IO não carregou). Atualizando a cada 3 s.", true);
+      setInterval(function () { carregar(); }, 3000);
+      return;
+    }
+    const socket = io();
+    socket.on("connect", function () {
+      socket.emit("entrar", { conversa_id: CONVERSA });
+    });
+    socket.on("mensagem_nova", function (dados) {
+      if (dados.conversa_id !== CONVERSA) return;
+      if (porId.has(dados.mensagem.id)) return;
+      inserir(dados.mensagem, true);
+      noFim();
+    });
+    socket.on("mensagem_alterada", function (dados) {
+      if (dados.conversa_id !== CONVERSA) return;
+      recarregarMensagem(dados.mensagem_id);
+    });
+    socket.on("status_atualizado", function (dados) {
+      if (dados.conversa_id !== CONVERSA) return;
+      // O worker gravou entrega/leitura: recarrega as marcas das minhas mensagens.
+      porId.forEach(function (li, id) {
+        if (li.classList.contains("minha")) recarregarMensagem(id);
+      });
+    });
+  }
+
+  // ---------- utilitarios de metadados ----------
+
+  function dimensoesDaImagem(arquivo) {
+    return new Promise(function (resolver, rejeitar) {
+      const url = URL.createObjectURL(arquivo);
+      const img = new Image();
+      img.onload = function () {
+        resolver({ largura: img.naturalWidth, altura: img.naturalHeight });
+        URL.revokeObjectURL(url);
+      };
+      img.onerror = function () { URL.revokeObjectURL(url); rejeitar(new Error("imagem")); };
+      img.src = url;
+    });
+  }
+
+  function duracaoDoAudio(arquivo) {
+    return new Promise(function (resolver, rejeitar) {
+      const url = URL.createObjectURL(arquivo);
+      const a = document.createElement("audio");
+      a.preload = "metadata";
+      a.onloadedmetadata = function () {
+        resolver(a.duration);
+        URL.revokeObjectURL(url);
+      };
+      a.onerror = function () { URL.revokeObjectURL(url); rejeitar(new Error("audio")); };
+      a.src = url;
+    });
+  }
+
+  carregar().then(ligarTempoReal);
+})();

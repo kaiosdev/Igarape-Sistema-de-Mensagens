@@ -1,0 +1,38 @@
+{% extends "base.html" %}
+{% block titulo %}Diagnóstico — IGARAPÉ{% endblock %}
+{% block conteudo %}
+<section class="detail-panel">
+  <header class="detail-header">
+    <div><h2>Diagnóstico de consultas</h2><p>Q1 a Q5 com explain("executionStats")</p></div>
+  </header>
+  <div class="detail-content diagnostic-content">
+    <p class="sub">Cada consulta deve aparecer como <strong>IXSCAN</strong>, nunca COLLSCAN, com o número de
+      documentos examinados próximo do devolvido.</p>
+    {% if erro %}<div class="aviso erro">Não foi possível executar o explain: {{ erro }}</div>{% endif %}
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Consulta</th><th>O que responde</th><th>Estágio</th><th>Índice usado</th><th>Devolvidos</th><th>Examinados</th><th>ms</th></tr></thead>
+        <tbody>
+          {% for l in linhas %}
+          <tr class="{{ 'ok' if l.estagio == 'IXSCAN' else 'ruim' }}">
+            <td><b class="query-id">{{ l.consulta }}</b></td>
+            <td>{{ l.descricao }}</td>
+            <td><span class="scan-badge">{{ l.estagio }}</span></td>
+            <td><code>{{ l.indice_usado }}</code></td>
+            <td>{{ l.devolvidos }}</td>
+            <td>{{ l.examinados }}</td>
+            <td>{{ l.ms }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    <div class="indexes">
+      <div class="section-heading"><span>Índices existentes</span></div>
+      {% for colecao, lista in indices.items() %}
+      <div class="index-row"><b>{{ colecao }}</b><span>{% for n in lista %}<code>{{ n }}</code>{% endfor %}</span></div>
+      {% endfor %}
+    </div>
+  </div>
+</section>
+{% endblock %}

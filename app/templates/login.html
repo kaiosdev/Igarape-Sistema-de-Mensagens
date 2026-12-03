@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+{% from "_macros.html" import avatar %}
+{% block titulo %}Entrar — IGARAPÉ{% endblock %}
+{% block corpo %}
+<div class="login-screen">
+  <div class="login-visual">
+    <div class="login-brand"><span class="logo-mark"><i></i><i></i><i></i></span><span>IGARAPÉ</span></div>
+    <div class="login-quote"><p>“Os dados fluem.<br>As conversas ficam.”</p><span>Projeto acadêmico · Banco de Dados II</span></div>
+    <div class="river-lines"><i></i><i></i><i></i><i></i></div>
+  </div>
+  <main class="login-card">
+    <p class="eyebrow">Bem-vindo</p>
+    <h1>Quem está entrando?</h1>
+    <p class="login-intro">Escolha um usuário. Para ver a entrega em tempo real, entre com outro em uma janela anônima.</p>
+    <form method="post" class="user-picker">
+      {% for u in usuarios %}
+      <button type="submit" name="usuario_id" value="{{ u._id }}">
+        {{ avatar(u.nome) }}
+        <span><b>{{ u.nome }}</b><small>{{ u.telefone }}</small></span>
+        <span>›</span>
+      </button>
+      {% endfor %}
+    </form>
+    <p class="login-footnote">Ambiente de demonstração com dados fictícios</p>
+  </main>
+</div>
+{% endblock %}

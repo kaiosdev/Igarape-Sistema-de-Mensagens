@@ -1,0 +1,70 @@
+{% extends "base.html" %}
+{% from "_macros.html" import avatar, titulo_conversa %}
+{% block titulo %}{{ conversa.nome or 'Conversa' }} — IGARAPÉ{% endblock %}
+{% block lateral %}{% include "_lateral.html" %}{% endblock %}
+{% block conteudo %}
+{% set nome = titulo_conversa(conversa, usuario, nomes)|string %}
+<section class="chat-panel chat"
+         data-conversa="{{ conversa._id }}"
+         data-usuario="{{ usuario._id }}"
+         data-nomes='{{ nomes | tojson }}'>
+  <header class="chat-header">
+    <a class="icon-button mobile-only" href="{{ url_for('conversas') }}" aria-label="Voltar">‹</a>
+    {{ avatar(nome) }}
+    <div class="chat-title">
+      <strong>{{ nome }}</strong>
+      <span>{{ conversa.participantes | length }} participante(s) · {{ conversa.tipo }}</span>
+    </div>
+    <a class="acao" href="{{ url_for('midias', conversa_id=conversa._id) }}">Mídias</a>
+  </header>
+
+  <div id="aviso" class="aviso escondido" role="status"></div>
+  <div id="carregar-mais-area"><button type="button" id="carregar-mais" class="older-button">Carregar mensagens anteriores</button></div>
+  <ol id="mensagens" class="messages"></ol>
+
+  <div class="composer-area">
+    <form id="forma-arquivo" class="linha-form escondido">
+      <input type="hidden" id="tipo-arquivo" value="imagem">
+      <label><span id="rotulo-arquivo">Imagem</span><input type="file" id="arquivo" required></label>
+      <button type="submit">Enviar arquivo</button>
+    </form>
+
+    <form id="forma-local" class="linha-form escondido">
+      <label>Latitude <input id="lat" value="-3.1386" required></label>
+      <label>Longitude <input id="lon" value="-58.4449" required></label>
+      <label>Rótulo <input id="rotulo" value="ICET/UFAM"></label>
+      <button type="submit">Enviar localização</button>
+    </form>
+
+    <form id="forma-reenvio" class="linha-form escondido">
+      <p class="sub">Teste de reenvio (RNF07): envia duas vezes com o mesmo <code>client_msg_id</code>.</p>
+      <input id="texto-reenvio" value="Teste de reenvio após falha de rede" required>
+      <button type="submit">Enviar duas vezes</button>
+    </form>
+
+    <button type="button" class="retry-toggle" id="abrir-reenvio">› Teste de reenvio</button>
+    <div class="composer">
+      <div class="attachment-wrap">
+        <button type="button" class="icon-button" id="abrir-anexo" aria-label="Anexar">📎</button>
+        <div class="attachment-menu escondido" id="menu-anexo">
+          <button type="button" data-anexo="imagem"><span class="attachment-icon image">🖼</span><b>Imagem</b><small>PNG, JPG, GIF, WEBP, SVG</small></button>
+          <button type="button" data-anexo="audio"><span class="attachment-icon audio">🎧</span><b>Áudio</b><small>MP3, OGG, M4A, WAV</small></button>
+          <button type="button" data-anexo="documento"><span class="attachment-icon doc">📄</span><b>Documento</b><small>PDF, TXT, DOCX, ZIP</small></button>
+          <button type="button" data-anexo="localizacao"><span class="attachment-icon location">📍</span><b>Localização</b><small>Enviar coordenadas</small></button>
+        </div>
+      </div>
+      <form id="forma-texto" class="composer" style="flex:1">
+        <input id="texto" name="texto" autocomplete="off" placeholder="Escreva uma mensagem…" aria-label="Mensagem" required>
+        <button type="submit" class="send-button" aria-label="Enviar mensagem">➤</button>
+      </form>
+    </div>
+  </div>
+</section>
+{% endblock %}
+
+{% block scripts %}
+<!-- Cliente Socket.IO. Se o CDN não estiver acessível, chat.js cai
+     automaticamente para atualização periódica, e o chat continua funcionando. -->
+<script src="https://cdn.socket.io/4.7.5/socket.io.min.js" crossorigin="anonymous"></script>
+<script src="{{ url_for('static', filename='chat.js') }}"></script>
+{% endblock %}

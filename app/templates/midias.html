@@ -1,0 +1,31 @@
+{% extends "base.html" %}
+{% block titulo %}Mídias — IGARAPÉ{% endblock %}
+{% block lateral %}{% include "_lateral.html" %}{% endblock %}
+{% block conteudo %}
+<section class="detail-panel">
+  <header class="detail-header">
+    <a class="icon-button" href="{{ url_for('conversa', conversa_id=conversa._id) }}" aria-label="Voltar à conversa">‹</a>
+    <div><h2>Mídias da conversa</h2><p>{{ midias|length }} arquivo(s) · Q3, índice ix_msg_conv_tipo_ts</p></div>
+  </header>
+  <div class="detail-content">
+    {% for m in midias %}
+    <article class="media-row">
+      {% if m.tipo == 'imagem' %}
+        <a href="{{ m.conteudo.url }}" target="_blank"><img src="{{ m.conteudo.url }}" alt=""></a>
+      {% else %}
+        <span class="media-type {{ 'audio' if m.tipo == 'audio' else 'doc' }}">{{ '🎧' if m.tipo == 'audio' else '📄' }}</span>
+      {% endif %}
+      <div>
+        <b><a href="{{ m.conteudo.url }}" target="_blank">{{ m.conteudo.nome_arquivo or m.conteudo.url }}</a></b>
+        <p>Metadados no documento:</p>
+        <code>{{ m.conteudo | tojson }}</code>
+        <small>Enviado por {{ nomes.get(m.de, m.de) }}</small>
+      </div>
+    </article>
+    {% else %}
+    <p class="vazio">Nenhuma mídia nesta conversa.</p>
+    {% endfor %}
+    <div class="storage-note"><p><b>Arquivos fora do banco (RN01)</b><br>O MongoDB guarda apenas a URL e os metadados de cada mídia.</p></div>
+  </div>
+</section>
+{% endblock %}
