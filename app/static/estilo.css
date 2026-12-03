@@ -107,7 +107,7 @@ img { max-width: 100%; }
 .message-row { display: flex; gap: 8px; margin: 0 0 13px; align-items: flex-end; }
 .message-row.own { justify-content: flex-end; }
 .message-row > div { max-width: min(73%, 440px); }
-.bubble { position: relative; min-width: 145px; border-radius: 4px 17px 17px 17px; padding: 10px 12px 8px; background: var(--panel); border: 1px solid var(--line); box-shadow: 0 3px 10px rgba(23, 61, 54, .04); font-size: 12px; line-height: 1.45; }
+.bubble { display: flow-root; position: relative; min-width: 145px; border-radius: 4px 17px 17px 17px; padding: 10px 12px 8px; background: var(--panel); border: 1px solid var(--line); box-shadow: 0 3px 10px rgba(23, 61, 54, .04); font-size: 12px; line-height: 1.45; }
 .message-row.own .bubble { margin-left: auto; border: none; border-radius: 17px 4px 17px 17px; background: var(--brand); color: white; }
 .bubble p { padding-right: 44px; }
 .author { display: block; margin-bottom: 4px; color: var(--brand); font-size: 12px; }
