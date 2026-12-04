@@ -1,6 +1,6 @@
 # IGARAPÉ
 
-App de mensagens diretas feito para a disciplina Sistemas de Banco de Dados II (Tema 4),
+App de mensagens diretas feito para a disciplina Sistemas de Banco de Dados II,
 do curso de Sistemas de Informação, ICET/UFAM. Professor: Dr. Edson de Araújo Silva.
 
 Equipe: Gustavo Pinheiro de Souza, Kaio Sobral Moreira e Marcelo Barros da Silva.
@@ -99,10 +99,3 @@ app/        código (db.py tem as operações do banco)
 scripts/    scripts do banco
 docs/       documento do projeto
 ```
-
-## Limitações
-
-- A interface é feita com páginas Flask, e não com o PWA previsto no projeto
-- A fila do status fica em memória, sem Redis
-- Não há sharding rodando; os três nós ficam no mesmo computador
-- Não há administrador do sistema, notificações nem recuperação de senha
